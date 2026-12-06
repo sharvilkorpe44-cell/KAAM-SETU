@@ -8,6 +8,8 @@ import {
   Bell,
   Briefcase,
   Compass,
+  LogIn,
+  LogOut,
   Menu,
   Mic,
   Moon,
@@ -37,7 +39,9 @@ export function Navbar() {
     isOnline,
     pendingOfflineCount,
     persona,
+    isAuthenticated,
     switchPersona,
+    signOut,
   } = useApp();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -168,9 +172,30 @@ export function Navbar() {
               className="hidden sm:block h-8 rounded-lg border border-border bg-card px-2 text-xs font-medium text-foreground"
             >
               <option value="worker">Worker: {persona.role === "worker" ? persona.fullName.split(" ")[0] : "Ramesh"}</option>
-              <option value="customer">Customer: Ananya</option>
+              <option value="customer">Customer: {persona.role === "customer" ? persona.fullName.split(" ")[0] : "Ananya"}</option>
               <option value="admin">Admin: Trust Ops</option>
             </select>
+
+            {/* Sign In / Sign Out */}
+            {isAuthenticated ? (
+              <button
+                type="button"
+                onClick={signOut}
+                title={`Signed in as ${persona.fullName} — Sign Out`}
+                className="hidden md:inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-border bg-card text-xs font-semibold hover:bg-muted"
+              >
+                <LogOut className="h-3.5 w-3.5 text-muted-foreground" />
+                <span>Sign Out</span>
+              </button>
+            ) : (
+              <Link
+                href="/register"
+                className="hidden md:inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-secondary text-secondary-foreground text-xs font-bold"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span>Sign In</span>
+              </Link>
+            )}
 
             {/* Lite Mode */}
             <button

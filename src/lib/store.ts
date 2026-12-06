@@ -6,6 +6,7 @@ import { calculateTrustScore } from "./trust-score";
 import { resolveLocationCoords } from "./geo";
 import { computeImageSha256, maskPhoneNumber, sanitizeText } from "./security";
 import {
+  hydrateStoreFromSupabase,
   syncFullSeedToSupabaseIfEmpty,
   syncJobToSupabase,
   syncPassportToSupabase,
@@ -77,16 +78,23 @@ async function initStore(): Promise<StoreState> {
   }
 
   const seed = buildSeedDataset();
-  const passports: WorkPassportRecord[] = await Promise.all(
-    seed.workers.map((w) => issueWorkPassportCredential(w, "active"))
-  );
+  const hydrated = await hydrateStoreFromSupabase();
+
+  const workers = hydrated?.workers && hydrated.workers.length > 0 ? hydrated.workers : seed.workers;
+  const passports =
+    hydrated?.passports && hydrated.passports.length > 0
+      ? hydrated.passports
+      : await Promise.all(workers.map((w) => issueWorkPassportCredential(w, "active")));
 
   const state: StoreState = {
     users: seed.users,
-    workers: seed.workers,
-    portfolioItems: seed.portfolioItems,
+    workers,
+    portfolioItems:
+      hydrated?.portfolioItems && hydrated.portfolioItems.length > 0
+        ? hydrated.portfolioItems
+        : seed.portfolioItems,
     passports,
-    jobs: seed.jobs,
+    jobs: hydrated?.jobs && hydrated.jobs.length > 0 ? hydrated.jobs : seed.jobs,
     applications: seed.applications,
     reviews: seed.reviews,
     fraudAlerts: seed.fraudAlerts,
@@ -95,7 +103,9 @@ async function initStore(): Promise<StoreState> {
 
   global.__kaamSetuStore = state;
   saveStoreToDisk(state);
-  void syncFullSeedToSupabaseIfEmpty(state);
+  if (!hydrated) {
+    void syncFullSeedToSupabaseIfEmpty(state);
+  }
   return state;
 }
 

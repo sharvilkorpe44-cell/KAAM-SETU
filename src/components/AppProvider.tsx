@@ -31,7 +31,9 @@ interface AppContextValue {
   pendingOfflineCount: number;
   syncOfflineNow: () => Promise<void>;
   persona: ActivePersona;
+  isAuthenticated: boolean;
   switchPersona: (role: UserRole, workerId?: string) => Promise<void>;
+  signOut: () => Promise<void>;
   refreshSession: () => Promise<void>;
   toast: (t: Omit<ToastItem, "id">) => void;
 }
@@ -60,6 +62,7 @@ export function AppProvider({
   const [isOnline, setIsOnline] = useState(true);
   const [pendingOfflineCount, setPendingOfflineCount] = useState(0);
   const [persona, setPersona] = useState<ActivePersona>(DEFAULT_PERSONA);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const toast = useCallback((item: Omit<ToastItem, "id">) => {
@@ -94,6 +97,9 @@ export function AppProvider({
         const data = await res.json();
         if (data.session) {
           setPersona(data.session);
+          setIsAuthenticated(true);
+        } else {
+          setIsAuthenticated(false);
         }
         if (data.language) {
           setLangState(data.language);
@@ -178,7 +184,10 @@ export function AppProvider({
     });
     if (res.ok) {
       const data = await res.json();
-      if (data.session) setPersona(data.session);
+      if (data.session) {
+        setPersona(data.session);
+        setIsAuthenticated(true);
+      }
       toast({
         title: `Switched to ${role.toUpperCase()} view`,
         description: `Active profile: ${data.session?.fullName || role}`,
@@ -186,6 +195,18 @@ export function AppProvider({
       });
       router.refresh();
     }
+  };
+
+  const signOut = async () => {
+    await fetch("/api/auth/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "logout" }),
+    });
+    setPersona(DEFAULT_PERSONA);
+    setIsAuthenticated(false);
+    toast({ title: "Signed out cleanly" });
+    router.refresh();
   };
 
   return (
@@ -201,7 +222,9 @@ export function AppProvider({
         pendingOfflineCount,
         syncOfflineNow,
         persona,
+        isAuthenticated,
         switchPersona,
+        signOut,
         refreshSession,
         toast,
       }}

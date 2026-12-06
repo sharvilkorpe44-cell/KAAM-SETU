@@ -149,6 +149,133 @@ export async function syncPortfolioToSupabase(
   }
 }
 
+export async function hydrateStoreFromSupabase(): Promise<Partial<StoreState> | null> {
+  const supabase = createSupabaseAdminClient();
+  if (!supabase) return null;
+  try {
+    const [wRes, pRes, jRes, ppRes] = await Promise.all([
+      supabase.from("workers").select("*").order("created_at", { ascending: false }),
+      supabase.from("portfolio_items").select("*").order("created_at", { ascending: false }),
+      supabase.from("jobs").select("*").order("created_at", { ascending: false }),
+      supabase.from("work_passports").select("*"),
+    ]);
+
+    if (wRes.error || !Array.isArray(wRes.data) || wRes.data.length === 0) {
+      return null;
+    }
+
+    const workers: WorkerProfile[] = wRes.data.map((row: Record<string, unknown>) => ({
+      id: String(row.id),
+      profileId: String(row.profile_id || `prof_${row.id}`),
+      passportCode: String(row.passport_code),
+      fullName: String(row.full_name),
+      avatarUrl: String(row.avatar_url || ""),
+      phoneMasked: "+91 98XXX •••XX",
+      trade: row.trade as WorkerProfile["trade"],
+      skills: Array.isArray(row.skills) ? (row.skills as string[]) : [],
+      experienceYears: Number(row.experience_years || 1),
+      dailyRateInr: Number(row.daily_rate_inr || 750),
+      preferredWorkType: "daily",
+      city: String(row.city || "Pune"),
+      locality: String(row.locality || "Hadapsar"),
+      latitude: Number(row.latitude || 18.5089),
+      longitude: Number(row.longitude || 73.9259),
+      shareLiveLocation: Boolean(row.share_live_location),
+      availability: (row.availability as WorkerProfile["availability"]) || "available",
+      bio: String(row.bio || ""),
+      languages: Array.isArray(row.languages) ? (row.languages as WorkerProfile["languages"]) : ["hi", "mr"],
+      verificationStatus: (row.verification_status as WorkerProfile["verificationStatus"]) || "pending",
+      simulatedEkycVerified: Boolean(row.simulated_ekyc_verified),
+      trustScore: Number(row.trust_score || 50),
+      trustBreakdown: (row.trust_breakdown as WorkerProfile["trustBreakdown"]) || {
+        total: Number(row.trust_score || 50),
+        components: [],
+        recommendations: [],
+        updatedAt: String(row.trust_updated_at || new Date().toISOString()),
+      },
+      responseRate: Number(row.response_rate || 90),
+      completedJobsCount: Number(row.completed_jobs_count || 0),
+      ratingAvg: Number(row.rating_avg || 0),
+      ratingCount: Number(row.rating_count || 0),
+      voiceOnboarded: Boolean(row.voice_onboarded),
+      onboardingSeconds: row.onboarding_seconds ? Number(row.onboarding_seconds) : undefined,
+      privacySettings: (row.privacy_settings as WorkerProfile["privacySettings"]) || {
+        showPhoneAfterHire: true,
+        showExactLocation: false,
+        showEarnings: false,
+        publicPassport: true,
+      },
+      isSeeded: Boolean(row.is_seeded),
+      createdAt: String(row.created_at || new Date().toISOString()),
+    }));
+
+    const portfolioItems: PortfolioItem[] = Array.isArray(pRes.data)
+      ? pRes.data.map((row: Record<string, unknown>) => ({
+          id: String(row.id),
+          workerId: String(row.worker_id),
+          title: String(row.title),
+          description: String(row.description || ""),
+          trade: row.trade as PortfolioItem["trade"],
+          detectedSkills: Array.isArray(row.detected_skills) ? (row.detected_skills as string[]) : [],
+          imageUrl: String(row.image_url),
+          imageHash: String(row.image_hash || ""),
+          aiConfidence: Number(row.ai_confidence || 0.85),
+          aiAnalyzed: Boolean(row.ai_analyzed),
+          humanConfirmed: Boolean(row.human_confirmed),
+          duplicateFlagged: Boolean(row.duplicate_flagged),
+          status: (row.status as PortfolioItem["status"]) || "verified",
+          createdAt: String(row.created_at || new Date().toISOString()),
+        }))
+      : [];
+
+    const jobs: JobPosting[] = Array.isArray(jRes.data)
+      ? jRes.data.map((row: Record<string, unknown>) => ({
+          id: String(row.id),
+          customerId: String(row.customer_id),
+          customerName: String(row.customer_name || "Customer"),
+          title: String(row.title),
+          description: String(row.description || ""),
+          trade: row.trade as JobPosting["trade"],
+          requiredSkills: Array.isArray(row.required_skills) ? (row.required_skills as string[]) : [],
+          city: String(row.city || "Pune"),
+          locality: String(row.locality || "Hadapsar"),
+          latitude: Number(row.latitude || 18.5089),
+          longitude: Number(row.longitude || 73.9259),
+          estimatedDuration: String(row.estimated_duration || "1 day"),
+          indicativeBudgetMin: Number(row.indicative_budget_min || 700),
+          indicativeBudgetMax: Number(row.indicative_budget_max || 1200),
+          paymentTerms: String(row.payment_terms || ""),
+          safetyNotes: String(row.safety_notes || ""),
+          status: (row.status as JobPosting["status"]) || "open",
+          aiGenerated: Boolean(row.ai_generated),
+          isSeeded: Boolean(row.is_seeded),
+          createdAt: String(row.created_at || new Date().toISOString()),
+        }))
+      : [];
+
+    const passports: WorkPassportRecord[] = Array.isArray(ppRes.data)
+      ? ppRes.data.map((row: Record<string, unknown>) => ({
+          id: String(row.id),
+          passportCode: String(row.passport_code),
+          workerId: String(row.worker_id),
+          credentialJwt: String(row.credential_jwt),
+          publicJwk: (row.public_jwk as Record<string, unknown>) || {},
+          issuer: String(row.issuer || "did:web:kaam-setu.in"),
+          status: (row.status as WorkPassportRecord["status"]) || "active",
+          isSimulatedVerification: Boolean(row.is_simulated_verification),
+          issuedAt: String(row.issued_at || new Date().toISOString()),
+          expiresAt: String(row.expires_at || new Date().toISOString()),
+          revokedAt: row.revoked_at ? String(row.revoked_at) : null,
+          revocationReason: row.revocation_reason ? String(row.revocation_reason) : null,
+        }))
+      : [];
+
+    return { workers, portfolioItems, jobs, passports };
+  } catch {
+    return null;
+  }
+}
+
 export async function syncFullSeedToSupabaseIfEmpty(state: StoreState): Promise<void> {
   const supabase = createSupabaseAdminClient();
   if (!supabase) return;

@@ -81,29 +81,52 @@ export async function buildSessionForRole(input: {
   contactLabel?: string;
 }): Promise<SessionPayload> {
   const state = await getStore();
-  const defaultWorker = state.workers[0];
-  const defaultCustomer = state.users.find((u) => u.role === "customer")!;
-  const defaultAdmin = state.users.find((u) => u.role === "admin")!;
+  const cleanName = input.fullName ? sanitizeText(input.fullName, 80) : undefined;
 
   if (input.role === "worker") {
+    const matchedWorker = cleanName
+      ? state.workers.find((w) => w.fullName.toLowerCase() === cleanName.toLowerCase())
+      : undefined;
+    const worker = matchedWorker || state.workers[0];
     return {
-      profileId: defaultWorker.profileId,
-      workerId: defaultWorker.id,
-      fullName: input.fullName ? sanitizeText(input.fullName, 80) : defaultWorker.fullName,
+      profileId: worker.profileId,
+      workerId: worker.id,
+      fullName: cleanName || worker.fullName,
       role: "worker",
       language: input.language,
-      phoneMasked: input.contactLabel || defaultWorker.phoneMasked,
+      phoneMasked: input.contactLabel || worker.phoneMasked,
     };
   }
   if (input.role === "customer") {
+    let customer = cleanName
+      ? state.users.find((u) => u.role === "customer" && u.fullName.toLowerCase() === cleanName.toLowerCase())
+      : undefined;
+    if (!customer && cleanName) {
+      customer = {
+        id: `cust_live_${Date.now().toString(36)}`,
+        fullName: cleanName,
+        phoneMasked: input.contactLabel || "+91 98XXX •••XX",
+        role: "customer",
+        preferredLanguage: input.language,
+        city: "Pune",
+        locality: "Hadapsar",
+        locationConsent: true,
+        dataConsent: true,
+        isSeeded: false,
+        createdAt: new Date().toISOString(),
+      };
+      state.users.unshift(customer);
+    }
+    const resolvedCustomer = customer || state.users.find((u) => u.role === "customer")!;
     return {
-      profileId: defaultCustomer.id,
-      fullName: input.fullName ? sanitizeText(input.fullName, 80) : defaultCustomer.fullName,
+      profileId: resolvedCustomer.id,
+      fullName: resolvedCustomer.fullName,
       role: "customer",
       language: input.language,
-      phoneMasked: input.contactLabel || defaultCustomer.phoneMasked,
+      phoneMasked: input.contactLabel || resolvedCustomer.phoneMasked,
     };
   }
+  const defaultAdmin = state.users.find((u) => u.role === "admin")!;
   return {
     profileId: defaultAdmin.id,
     fullName: defaultAdmin.fullName,
