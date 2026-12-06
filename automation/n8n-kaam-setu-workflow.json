@@ -1,0 +1,93 @@
+{
+  "name": "KAAM-SETU V2.0 — Workforce Onboarding, Passport & Hiring Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "kaam-setu-events",
+        "responseMode": "onReceived"
+      },
+      "id": "webhook-trigger",
+      "name": "KAAM-SETU Event Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            { "conditions": { "string": [{ "value1": "={{ $json.eventType }}", "value2": "worker_onboarded" }] } },
+            { "conditions": { "string": [{ "value1": "={{ $json.eventType }}", "value2": "job_hired" }] } },
+            { "conditions": { "string": [{ "value1": "={{ $json.eventType }}", "value2": "fraud_signal_opened" }] } }
+          ]
+        }
+      },
+      "id": "event-router",
+      "name": "Route Ecosystem Event",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.KAAM_SETU_BASE_URL }}/api/passport/{{ $json.passportCode }}",
+        "method": "GET"
+      },
+      "id": "verify-passport-http",
+      "name": "Fetch Signed QR Passport",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [720, 140]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.KAAM_SETU_BASE_URL }}/api/ai/fair-agreement",
+        "method": "POST",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "jobId", "value": "={{ $json.jobId }}" },
+            { "name": "language", "value": "={{ $json.workerLanguage || 'mr' }}" }
+          ]
+        }
+      },
+      "id": "fair-employment-brief",
+      "name": "Generate Fair Employment Summary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ADMIN_ALERT_WEBHOOK }}",
+        "method": "POST",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "text", "value": "=Review Signal (Non-punitive): {{ $json.signalSummary }}" }
+          ]
+        }
+      },
+      "id": "escalate-fraud-signal",
+      "name": "Notify Trust Ops Queue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [720, 460]
+    }
+  ],
+  "connections": {
+    "KAAM-SETU Event Webhook": {
+      "main": [[{ "node": "Route Ecosystem Event", "type": "main", "index": 0 }]]
+    },
+    "Route Ecosystem Event": {
+      "main": [
+        [{ "node": "Fetch Signed QR Passport", "type": "main", "index": 0 }],
+        [{ "node": "Generate Fair Employment Summary", "type": "main", "index": 0 }],
+        [{ "node": "Notify Trust Ops Queue", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}

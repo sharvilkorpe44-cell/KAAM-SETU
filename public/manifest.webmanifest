@@ -1,0 +1,36 @@
+{
+  "name": "KAAM-SETU V2.0 — Digital Workforce Ecosystem",
+  "short_name": "KAAM-SETU",
+  "description": "Har Hunar Ki Pehchaan. Har Worker Ko Kaam. Multilingual AI workforce identity, Work Passport & hyperlocal hiring.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#faf7f2",
+  "theme_color": "#0f766e",
+  "orientation": "portrait-primary",
+  "categories": ["business", "productivity", "social"],
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Voice Onboarding",
+      "short_name": "Voice Setup",
+      "url": "/worker/voice-onboarding"
+    },
+    {
+      "name": "Discover Workers",
+      "short_name": "Discover",
+      "url": "/discover"
+    },
+    {
+      "name": "Work Passport",
+      "short_name": "Passport",
+      "url": "/worker/passport"
+    }
+  ]
+}

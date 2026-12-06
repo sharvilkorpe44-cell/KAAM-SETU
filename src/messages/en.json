@@ -1,0 +1,38 @@
+{
+  "brand": {
+    "name": "KAAM-SETU",
+    "tagline": "Har Hunar Ki Pehchaan. Har Worker Ko Kaam.",
+    "badge": "India's AI Workforce Identity & Hiring Ecosystem"
+  },
+  "nav": {
+    "home": "Home",
+    "discover": "Discover",
+    "voice": "Voice Onboarding",
+    "worker": "Worker Hub",
+    "customer": "Customer Hub",
+    "pipeline": "Pipeline",
+    "assistant": "AI Assistant",
+    "admin": "Admin",
+    "impact": "Impact"
+  },
+  "hero": {
+    "title": "Turn Every Skill Into a Verified Digital Work Passport",
+    "subtitle": "Voice-first onboarding in Marathi, Hindi, and English. Photo-to-Portfolio AI, cryptographic QR credentials, transparent Trust Scores, and hyperlocal job matching.",
+    "ctaWorker": "Worker Mode (60s Voice Setup)",
+    "ctaCustomer": "Find Verified Workers",
+    "ctaPassport": "Scan / Verify Passport"
+  },
+  "pillars": {
+    "identity": "Identity: Who is the worker?",
+    "evidence": "Evidence: What can the worker actually do?",
+    "reputation": "Reputation: How reliably does the worker deliver?"
+  },
+  "common": {
+    "offlineBanner": "Offline Mode Active — Viewing cached profiles & queueing actions locally.",
+    "lowBandwidth": "Lite Mode",
+    "save": "Save",
+    "submit": "Submit",
+    "loading": "Loading...",
+    "demoDisclaimer": "Demo mode: Simulated eKYC & indicative wages are clearly labelled."
+  }
+}

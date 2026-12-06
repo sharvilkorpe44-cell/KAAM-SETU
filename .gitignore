@@ -1,0 +1,14 @@
+node_modules/
+.next/
+out/
+build/
+dist/
+.env
+.env.local
+.env*.local
+.kaam-setu-data/
+playwright-report/
+test-results/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
