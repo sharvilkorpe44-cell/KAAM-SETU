@@ -345,7 +345,7 @@ export function Navbar() {
                 onClick={() => setMobileOpen(false)}
                 className="h-9 px-3 inline-flex items-center rounded-lg bg-secondary text-secondary-foreground text-xs font-semibold"
               >
-                OTP Login
+                Email / OAuth
               </Link>
             </div>
           </div>

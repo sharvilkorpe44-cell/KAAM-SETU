@@ -8,8 +8,13 @@ import {
   setSessionCookie,
   type SessionPayload,
 } from "@/lib/auth";
-import { getStore } from "@/lib/store";
-import { maskPhoneNumber, sanitizeText } from "@/lib/security";
+import {
+  getStore,
+  markLocalAuthEmailVerified,
+  registerLocalAuthAccount,
+  verifyLocalAuthAccount,
+} from "@/lib/store";
+import { maskPhoneNumber } from "@/lib/security";
 import {
   createSupabaseServerClient,
   isSupabaseServerConfigured,
@@ -28,6 +33,26 @@ function normalizeIndianPhone(rawPhone: string): string {
 }
 
 const AuthBodySchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("email_password_signup"),
+    email: z.string().email().max(120),
+    password: z.string().min(6).max(72),
+    fullName: z.string().min(2).max(80),
+    role: z.enum(["worker", "customer", "admin"]).default("worker"),
+    language: z.enum(["en", "hi", "mr"]).optional(),
+  }),
+  z.object({
+    action: z.literal("email_password_signin"),
+    email: z.string().email().max(120),
+    password: z.string().min(6).max(72),
+    role: z.enum(["worker", "customer", "admin"]).optional(),
+    language: z.enum(["en", "hi", "mr"]).optional(),
+  }),
+  z.object({
+    action: z.literal("oauth_start"),
+    provider: z.enum(["google", "github"]),
+    role: z.enum(["worker", "customer", "admin"]).default("worker"),
+  }),
   z.object({
     action: z.literal("send_otp"),
     phone: z.string().min(8).max(16),
@@ -93,6 +118,163 @@ export async function POST(req: Request) {
     const cookieStore = await cookies();
     const origin = new URL(req.url).origin || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
+    // 1. OAuth Start (Google / GitHub via Supabase Auth)
+    if (body.action === "oauth_start") {
+      const redirectTo = `${origin}/auth/callback?role=${body.role}`;
+      if (isSupabaseServerConfigured()) {
+        const supabase = await createSupabaseServerClient();
+        if (supabase) {
+          const { data, error } = await supabase.auth.signInWithOAuth({
+            provider: body.provider,
+            options: {
+              redirectTo,
+              queryParams: body.provider === "google" ? { prompt: "select_account" } : undefined,
+            },
+          });
+          if (error || !data.url) {
+            return NextResponse.json(
+              { error: error?.message || `Unable to initiate ${body.provider} OAuth.` },
+              { status: 400 }
+            );
+          }
+          return NextResponse.json({
+            ok: true,
+            mode: "supabase_oauth",
+            url: data.url,
+          });
+        }
+      }
+
+      // Demo OAuth fallback when Supabase keys are omitted
+      return NextResponse.json({
+        ok: true,
+        mode: "demo_simulated",
+        url: `${origin}/auth/callback?demoOAuth=${body.provider}&role=${body.role}`,
+      });
+    }
+
+    // 2. Email + Password Sign-Up (Supabase + Local fallback)
+    if (body.action === "email_password_signup") {
+      const email = body.email.trim().toLowerCase();
+      const lang = body.language || "en";
+      const callbackUrl = `${origin}/auth/callback?role=${body.role}`;
+
+      if (isSupabaseServerConfigured()) {
+        const supabase = await createSupabaseServerClient();
+        if (supabase) {
+          const { data, error } = await supabase.auth.signUp({
+            email,
+            password: body.password,
+            options: {
+              emailRedirectTo: callbackUrl,
+              data: {
+                role: body.role,
+                full_name: body.fullName.trim(),
+              },
+            },
+          });
+          if (error) {
+            return NextResponse.json({ error: error.message }, { status: 400 });
+          }
+          const needsEmailConfirm = !data.session;
+          if (!needsEmailConfirm && data.user) {
+            const session = await buildSessionForRole({
+              role: body.role,
+              language: lang,
+              fullName: body.fullName,
+              contactLabel: email,
+            });
+            await setSessionCookie(session);
+            return NextResponse.json({
+              ok: true,
+              mode: "supabase_password",
+              needsEmailConfirm: false,
+              session,
+            });
+          }
+          return NextResponse.json({
+            ok: true,
+            mode: "supabase_password",
+            needsEmailConfirm: true,
+            message: `Confirmation email sent to ${email}. Click the link or enter the verification code.`,
+          });
+        }
+      }
+
+      const reg = await registerLocalAuthAccount({
+        email,
+        password: body.password,
+        fullName: body.fullName,
+        role: body.role,
+      });
+      if (reg.error || !reg.account) {
+        return NextResponse.json({ error: reg.error || "Sign up failed" }, { status: 400 });
+      }
+      return NextResponse.json({
+        ok: true,
+        mode: "demo_simulated",
+        needsEmailConfirm: true,
+        demoVerifyUrl: `${origin}/auth/callback?demoEmail=${encodeURIComponent(email)}&role=${body.role}&fullName=${encodeURIComponent(body.fullName)}`,
+        message: `Local account created for ${email}. Verify using code 123456 or click the verification link.`,
+      });
+    }
+
+    // 3. Email + Password Sign-In (Supabase + Local fallback)
+    if (body.action === "email_password_signin") {
+      const email = body.email.trim().toLowerCase();
+      const lang = body.language || "en";
+
+      if (isSupabaseServerConfigured()) {
+        const supabase = await createSupabaseServerClient();
+        if (supabase) {
+          const { data, error } = await supabase.auth.signInWithPassword({
+            email,
+            password: body.password,
+          });
+          if (error || !data.user) {
+            return NextResponse.json(
+              { error: error?.message || "Invalid email or password." },
+              { status: 401 }
+            );
+          }
+          const resolvedRole =
+            (data.user.user_metadata?.role as "worker" | "customer" | "admin") ||
+            body.role ||
+            "worker";
+          const session = await buildSessionForRole({
+            role: resolvedRole,
+            language: lang,
+            fullName: data.user.user_metadata?.full_name as string | undefined,
+            contactLabel: email,
+          });
+          await setSessionCookie(session);
+          return NextResponse.json({
+            ok: true,
+            authMode: "supabase_password",
+            session,
+          });
+        }
+      }
+
+      const verified = await verifyLocalAuthAccount(email, body.password);
+      if (verified.error || !verified.account) {
+        return NextResponse.json({ error: verified.error || "Invalid credentials" }, { status: 401 });
+      }
+      const session = await buildSessionForRole({
+        role: body.role || verified.account.role,
+        language: lang,
+        fullName: verified.account.fullName,
+        contactLabel: email,
+      });
+      await setSessionCookie(session);
+      return NextResponse.json({
+        ok: true,
+        authMode: "demo_simulated",
+        session,
+      });
+    }
+
+    // 4. Send Phone OTP
     if (body.action === "send_otp") {
       const e164Phone = normalizeIndianPhone(body.phone);
       if (e164Phone.length < 11) {
@@ -131,6 +313,7 @@ export async function POST(req: Request) {
       });
     }
 
+    // 5. Send Email Verification / OTP
     if (body.action === "send_email_verification") {
       const email = body.email.trim().toLowerCase();
       const callbackUrl = `${origin}/auth/callback?role=${body.role}`;
@@ -146,7 +329,7 @@ export async function POST(req: Request) {
                 emailRedirectTo: callbackUrl,
                 data: {
                   role: body.role,
-                  full_name: body.fullName ? sanitizeText(body.fullName, 80) : undefined,
+                  full_name: body.fullName?.trim(),
                 },
               },
             });
@@ -164,7 +347,7 @@ export async function POST(req: Request) {
                 shouldCreateUser: true,
                 data: {
                   role: body.role,
-                  full_name: body.fullName ? sanitizeText(body.fullName, 80) : undefined,
+                  full_name: body.fullName?.trim(),
                 },
               },
             });
@@ -180,7 +363,7 @@ export async function POST(req: Request) {
             ok: true,
             mode: "supabase_email",
             email,
-            message: `Verification email & OTP sent via Supabase to ${email}. Click the link in your inbox or enter the code below.`,
+            message: `Verification email & OTP sent via Supabase to ${email}.`,
           });
         }
       }
@@ -194,6 +377,7 @@ export async function POST(req: Request) {
       });
     }
 
+    // 6. Verify Email OTP
     if (body.action === "verify_email_otp") {
       const email = body.email.trim().toLowerCase();
       const token = body.otp.trim();
@@ -203,7 +387,6 @@ export async function POST(req: Request) {
       if (isSupabaseServerConfigured()) {
         const supabase = await createSupabaseServerClient();
         if (supabase) {
-          // Try standard email OTP first, then signup confirmation OTP
           let res = await supabase.auth.verifyOtp({
             email,
             token,
@@ -234,6 +417,8 @@ export async function POST(req: Request) {
             { status: 401 }
           );
         }
+        const localAcc = await markLocalAuthEmailVerified(email);
+        if (localAcc && !resolvedFullName) resolvedFullName = localAcc.fullName;
       }
 
       const lang = body.language || "en";

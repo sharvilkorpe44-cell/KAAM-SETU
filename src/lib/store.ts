@@ -1,10 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 import { issueWorkPassportCredential } from "./passport";
 import { buildSeedDataset } from "./seed-data";
 import { calculateTrustScore } from "./trust-score";
 import { resolveLocationCoords } from "./geo";
-import { computeImageSha256, maskPhoneNumber, sanitizeText } from "./security";
+import { computeImageSha256, maskEmailAddress, maskPhoneNumber, sanitizeText } from "./security";
 import {
   hydrateStoreFromSupabase,
   syncFullSeedToSupabaseIfEmpty,
@@ -32,6 +33,16 @@ import type {
   WorkPassportRecord,
 } from "@/types/domain";
 
+export interface LocalAuthAccount {
+  id: string;
+  email: string;
+  passwordHash: string;
+  fullName: string;
+  role: UserRole;
+  emailVerified: boolean;
+  createdAt: string;
+}
+
 export interface StoreState {
   users: UserProfile[];
   workers: WorkerProfile[];
@@ -42,6 +53,7 @@ export interface StoreState {
   reviews: VerifiedReview[];
   fraudAlerts: FraudAlert[];
   notifications: AppNotification[];
+  authAccounts?: LocalAuthAccount[];
 }
 
 declare global {
@@ -99,6 +111,7 @@ async function initStore(): Promise<StoreState> {
     reviews: seed.reviews,
     fraudAlerts: seed.fraudAlerts,
     notifications: seed.notifications,
+    authAccounts: [],
   };
 
   global.__kaamSetuStore = state;
@@ -155,6 +168,7 @@ export async function getWorkerByIdOrCode(idOrCode: string): Promise<WorkerProfi
 
 export async function createOrUpdateWorker(input: {
   fullName: string;
+  email?: string;
   phone?: string;
   trade: TradeType;
   skills: string[];
@@ -196,7 +210,9 @@ export async function createOrUpdateWorker(input: {
     passportCode,
     fullName: sanitizeText(input.fullName, 80),
     avatarUrl: avatarSvg,
-    phoneMasked: maskPhoneNumber(input.phone || "9823000199"),
+    phoneMasked: input.email
+      ? maskEmailAddress(input.email)
+      : maskPhoneNumber(input.phone || "9823000199"),
     trade: input.trade,
     skills: cleanSkills.length > 0 ? cleanSkills : [input.trade],
     experienceYears: Math.max(0.5, Number(input.experienceYears) || 1),
@@ -760,6 +776,65 @@ export async function markNotificationsRead(notificationId?: string, profileId?:
     else if (!notificationId && (!profileId || n.profileId === profileId)) n.isRead = true;
   });
   saveStoreToDisk(state);
+}
+
+export async function registerLocalAuthAccount(input: {
+  email: string;
+  password: string;
+  fullName: string;
+  role: UserRole;
+}): Promise<{ account?: LocalAuthAccount; error?: string }> {
+  const state = await getStore();
+  if (!state.authAccounts) state.authAccounts = [];
+  const normEmail = input.email.trim().toLowerCase();
+  if (state.authAccounts.some((a) => a.email === normEmail)) {
+    return { error: "An account with this email already exists. Please sign in instead." };
+  }
+  const salt = crypto.randomBytes(16).toString("hex");
+  const hash = crypto.scryptSync(input.password, salt, 64).toString("hex");
+  const account: LocalAuthAccount = {
+    id: `auth_${Date.now().toString(36)}`,
+    email: normEmail,
+    passwordHash: `${salt}:${hash}`,
+    fullName: sanitizeText(input.fullName, 80),
+    role: input.role,
+    emailVerified: false,
+    createdAt: new Date().toISOString(),
+  };
+  state.authAccounts.unshift(account);
+  saveStoreToDisk(state);
+  return { account };
+}
+
+export async function verifyLocalAuthAccount(
+  email: string,
+  password: string
+): Promise<{ account?: LocalAuthAccount; error?: string }> {
+  const state = await getStore();
+  const normEmail = email.trim().toLowerCase();
+  const account = (state.authAccounts || []).find((a) => a.email === normEmail);
+  if (!account) {
+    return { error: "Invalid email or password." };
+  }
+  const [salt, storedHex] = account.passwordHash.split(":");
+  if (!salt || !storedHex) return { error: "Invalid stored password format." };
+  const derived = crypto.scryptSync(password, salt, 64);
+  const stored = Buffer.from(storedHex, "hex");
+  if (derived.length !== stored.length || !crypto.timingSafeEqual(derived, stored)) {
+    return { error: "Invalid email or password." };
+  }
+  return { account };
+}
+
+export async function markLocalAuthEmailVerified(email: string): Promise<LocalAuthAccount | null> {
+  const state = await getStore();
+  const normEmail = email.trim().toLowerCase();
+  const account = (state.authAccounts || []).find((a) => a.email === normEmail) || null;
+  if (account) {
+    account.emailVerified = true;
+    saveStoreToDisk(state);
+  }
+  return account;
 }
 
 export async function computePlatformMetrics(): Promise<PlatformMetrics> {

@@ -9,6 +9,7 @@ import type { TradeType } from "@/types/domain";
 
 const CreateWorkerSchema = z.object({
   fullName: z.string().min(2).max(80),
+  email: z.string().email().max(120).optional(),
   phone: z.string().min(8).max(20).optional(),
   trade: z.enum([
     "Electrician",

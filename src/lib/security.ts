@@ -86,3 +86,11 @@ export function maskPhoneNumber(phone: string): string {
   if (digits.length < 10) return "+91 98XXX •••XX";
   return `+91 ${digits.slice(0, 5)} •••${digits.slice(-2)}`;
 }
+
+export function maskEmailAddress(email: string): string {
+  const clean = email.trim().toLowerCase();
+  const [local, domain] = clean.split("@");
+  if (!local || !domain) return "w***@kaam-setu.in";
+  const prefix = local.slice(0, 2);
+  return `${prefix}•••@${domain}`;
+}

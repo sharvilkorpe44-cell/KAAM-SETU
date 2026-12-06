@@ -16,10 +16,13 @@ import {
   createOrUpdateWorker,
   getStore,
   listNotifications,
+  markLocalAuthEmailVerified,
   markNotificationsRead,
+  registerLocalAuthAccount,
   submitVerifiedReview,
   transitionApplicationStatus,
   updateWorkerSettings,
+  verifyLocalAuthAccount,
 } from "@/lib/store";
 
 describe("KAAM-SETU V2.0 Core Verification Suite", () => {
@@ -264,5 +267,26 @@ describe("KAAM-SETU V2.0 Core Verification Suite", () => {
     });
     expect(hybrid.length).toBeGreaterThan(0);
     expect(hybrid[0].worker.trade).toBe("Plumber");
+  });
+
+  it("11. Email + Password Auth Fallback: registers, hashes password with scrypt, verifies & confirms email", async () => {
+    const email = `worker_${Date.now()}@kaam-setu.in`;
+    const reg = await registerLocalAuthAccount({
+      email,
+      password: "Password123!",
+      fullName: "Sneha Pawar",
+      role: "customer",
+    });
+    expect(reg.account?.email).toBe(email);
+    expect(reg.account?.passwordHash).not.toContain("Password123!");
+
+    const badPass = await verifyLocalAuthAccount(email, "WrongPass123");
+    expect(badPass.account).toBeUndefined();
+
+    const goodPass = await verifyLocalAuthAccount(email, "Password123!");
+    expect(goodPass.account?.fullName).toBe("Sneha Pawar");
+
+    const verified = await markLocalAuthEmailVerified(email);
+    expect(verified?.emailVerified).toBe(true);
   });
 });
