@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, KeyRound, Mic, Phone, ShieldAlert, ShieldCheck, UserPlus } from "lucide-react";
+import { CheckCircle2, KeyRound, Mail, Mic, Phone, ShieldAlert, ShieldCheck, UserPlus } from "lucide-react";
 import { useApp } from "@/components/AppProvider";
 import { INDIA_LOCATIONS } from "@/lib/geo";
 import type { PreferredWorkType, TradeType, UserRole } from "@/types/domain";
@@ -24,7 +24,7 @@ export default function RegisterPage() {
   const router = useRouter();
   const { language, refreshSession, toast } = useApp();
 
-  const [tab, setTab] = useState<"worker_signup" | "otp_login">("worker_signup");
+  const [tab, setTab] = useState<"worker_signup" | "otp_login" | "email_verify">("worker_signup");
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("9823011223");
   const [trade, setTrade] = useState<TradeType>("Electrician");
@@ -120,6 +120,92 @@ export default function RegisterPage() {
     }
   };
 
+  // Email Verification state
+  const [emailAddr, setEmailAddr] = useState("");
+  const [emailPassword, setEmailPassword] = useState("");
+  const [emailRole, setEmailRole] = useState<UserRole>("worker");
+  const [emailName, setEmailName] = useState("");
+  const [emailSent, setEmailSent] = useState(false);
+  const [emailMode, setEmailMode] = useState<"supabase_email" | "demo_simulated" | null>(null);
+  const [demoVerifyUrl, setDemoVerifyUrl] = useState<string | null>(null);
+  const [emailOtp, setEmailOtp] = useState("");
+  const [sendingEmail, setSendingEmail] = useState(false);
+
+  const handleSendEmailVerification = async () => {
+    if (!emailAddr.includes("@")) {
+      toast({ title: "Enter a valid email address", variant: "error" });
+      return;
+    }
+    setSendingEmail(true);
+    try {
+      const res = await fetch("/api/auth/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "send_email_verification",
+          email: emailAddr,
+          password: emailPassword.trim().length >= 6 ? emailPassword : undefined,
+          role: emailRole,
+          fullName: emailName.trim().length >= 2 ? emailName : undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast({ title: "Email Verification Error", description: data.error, variant: "error" });
+        return;
+      }
+      setEmailSent(true);
+      setEmailMode(data.mode);
+      setDemoVerifyUrl(data.demoVerifyUrl || null);
+      setEmailOtp(data.mode === "demo_simulated" ? "123456" : "");
+      toast({
+        title: data.mode === "supabase_email" ? "Verification Email Sent" : "Demo Email Verification Ready",
+        description: data.message,
+        variant: "success",
+      });
+    } finally {
+      setSendingEmail(false);
+    }
+  };
+
+  const handleVerifyEmailOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/auth/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "verify_email_otp",
+          email: emailAddr,
+          otp: emailOtp,
+          role: emailRole,
+          fullName: emailName.trim().length >= 2 ? emailName : undefined,
+          language,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast({ title: "Email OTP Failed", description: data.error, variant: "error" });
+        return;
+      }
+      await refreshSession();
+      toast({
+        title:
+          data.authMode === "supabase_email"
+            ? "Email Verified via Supabase!"
+            : "Email Verified (Demo Mode)",
+        description: `Signed in as ${data.session.fullName}`,
+        variant: "success",
+      });
+      router.push(
+        emailRole === "customer" ? "/customer/dashboard" : emailRole === "admin" ? "/admin" : "/worker/dashboard"
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleOtpLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
@@ -179,11 +265,11 @@ export default function RegisterPage() {
       </div>
 
       {/* Mode Switch Tabs */}
-      <div className="grid grid-cols-2 rounded-2xl border border-border bg-muted p-1">
+      <div className="grid grid-cols-3 rounded-2xl border border-border bg-muted p-1 gap-1">
         <button
           type="button"
           onClick={() => setTab("worker_signup")}
-          className={`rounded-xl py-2.5 text-sm font-semibold transition-colors ${
+          className={`rounded-xl py-2.5 px-2 text-xs sm:text-sm font-semibold transition-colors ${
             tab === "worker_signup" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground"
           }`}
         >
@@ -191,12 +277,21 @@ export default function RegisterPage() {
         </button>
         <button
           type="button"
+          onClick={() => setTab("email_verify")}
+          className={`rounded-xl py-2.5 px-2 text-xs sm:text-sm font-semibold transition-colors ${
+            tab === "email_verify" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground"
+          }`}
+        >
+          Email Verification (Supabase)
+        </button>
+        <button
+          type="button"
           onClick={() => setTab("otp_login")}
-          className={`rounded-xl py-2.5 text-sm font-semibold transition-colors ${
+          className={`rounded-xl py-2.5 px-2 text-xs sm:text-sm font-semibold transition-colors ${
             tab === "otp_login" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground"
           }`}
         >
-          OTP Sign-In (Worker / Customer / Admin)
+          Phone OTP Sign-In
         </button>
       </div>
 
@@ -350,6 +445,125 @@ export default function RegisterPage() {
             <UserPlus className="h-5 w-5" />
             <span>{submitting ? "Creating Passport..." : "Create Worker Profile & Issue Work Passport"}</span>
           </button>
+        </form>
+      ) : tab === "email_verify" ? (
+        <form onSubmit={handleVerifyEmailOtp} className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-5">
+          <div className="rounded-xl bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800 p-3.5 text-xs text-teal-900 dark:text-teal-200 flex items-start gap-2">
+            <Mail className="h-4 w-4 shrink-0 mt-0.5" />
+            <span>
+              Supabase Email Verification: sends a verification link (<code className="font-mono">/auth/callback</code>) and 6-digit Email OTP via Supabase Auth when configured, or falls back to Demo code <strong className="font-mono">123456</strong> locally.
+            </span>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-4">
+            <label className="space-y-1.5 text-sm">
+              <span className="font-semibold">Email Address *</span>
+              <div className="relative">
+                <Mail className="h-4 w-4 absolute left-3 top-3.5 text-muted-foreground" />
+                <input
+                  type="email"
+                  required
+                  value={emailAddr}
+                  onChange={(e) => setEmailAddr(e.target.value)}
+                  placeholder="name@example.com"
+                  className="w-full h-11 rounded-xl border border-input bg-background pl-9 pr-3 text-sm"
+                />
+              </div>
+            </label>
+            <label className="space-y-1.5 text-sm">
+              <span className="font-semibold">Role</span>
+              <select
+                value={emailRole}
+                onChange={(e) => setEmailRole(e.target.value as UserRole)}
+                className="w-full h-11 rounded-xl border border-input bg-background px-3 text-sm"
+              >
+                <option value="worker">Worker</option>
+                <option value="customer">Customer</option>
+                <option value="admin">Admin</option>
+              </select>
+            </label>
+            <label className="space-y-1.5 text-sm">
+              <span className="font-semibold">Full Name (Optional)</span>
+              <input
+                value={emailName}
+                onChange={(e) => setEmailName(e.target.value)}
+                placeholder="e.g. Rahul Patil"
+                className="w-full h-11 rounded-xl border border-input bg-background px-3.5 text-sm"
+              />
+            </label>
+            <label className="space-y-1.5 text-sm">
+              <span className="font-semibold">Password (Optional for Signup)</span>
+              <input
+                type="password"
+                minLength={6}
+                value={emailPassword}
+                onChange={(e) => setEmailPassword(e.target.value)}
+                placeholder="Leave blank for passwordless OTP/Link"
+                className="w-full h-11 rounded-xl border border-input bg-background px-3.5 text-sm"
+              />
+            </label>
+          </div>
+
+          {!emailSent ? (
+            <button
+              type="button"
+              disabled={sendingEmail}
+              onClick={handleSendEmailVerification}
+              className="w-full h-11 rounded-xl bg-secondary text-secondary-foreground font-bold text-sm disabled:opacity-60"
+            >
+              {sendingEmail ? "Sending Verification Email..." : "Send Verification Email / OTP"}
+            </button>
+          ) : (
+            <div className="space-y-4">
+              {emailMode === "supabase_email" ? (
+                <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 p-3 text-xs text-emerald-900 dark:text-emerald-200">
+                  Check <strong>{emailAddr}</strong> and click the verification link, or enter the 6-digit token from the email below.
+                </div>
+              ) : (
+                demoVerifyUrl && (
+                  <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 p-3 text-xs space-y-1.5">
+                    <div>Supabase env keys are not set — Demo verification link &amp; code <strong className="font-mono">123456</strong> ready:</div>
+                    <a href={demoVerifyUrl} className="inline-block font-bold text-primary underline">
+                      Simulate Clicking Verification Email Link →
+                    </a>
+                  </div>
+                )
+              )}
+
+              <label className="block space-y-1.5 text-sm">
+                <span className="font-semibold">Enter 6-Digit Email Verification Code</span>
+                <div className="relative">
+                  <KeyRound className="h-4 w-4 absolute left-3 top-3.5 text-muted-foreground" />
+                  <input
+                    required
+                    value={emailOtp}
+                    onChange={(e) => setEmailOtp(e.target.value)}
+                    placeholder="Enter 6-digit code"
+                    className="w-full h-11 rounded-xl border border-input bg-background pl-9 pr-3 text-sm font-mono tracking-widest"
+                  />
+                </div>
+              </label>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={sendingEmail}
+                  onClick={handleSendEmailVerification}
+                  className="h-12 px-4 rounded-xl border border-border text-xs font-bold"
+                >
+                  Resend Email
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="flex-1 h-12 rounded-xl bg-primary text-primary-foreground font-bold text-sm inline-flex items-center justify-center gap-2"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  <span>{submitting ? "Verifying Email..." : "Verify Email Code & Continue"}</span>
+                </button>
+              </div>
+            </div>
+          )}
         </form>
       ) : (
         <form onSubmit={handleOtpLogin} className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-5">

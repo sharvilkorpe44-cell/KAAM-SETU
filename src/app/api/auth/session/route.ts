@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
+  buildSessionForRole,
   clearSessionCookie,
   getCurrentSession,
   setSessionCookie,
@@ -36,6 +37,21 @@ const AuthBodySchema = z.discriminatedUnion("action", [
     phone: z.string().min(8).max(16),
     otp: z.string().min(4).max(8),
     role: z.enum(["worker", "customer", "admin"]),
+    fullName: z.string().min(2).max(80).optional(),
+    language: z.enum(["en", "hi", "mr"]).optional(),
+  }),
+  z.object({
+    action: z.literal("send_email_verification"),
+    email: z.string().email().max(120),
+    password: z.string().min(6).max(72).optional(),
+    role: z.enum(["worker", "customer", "admin"]).default("worker"),
+    fullName: z.string().min(2).max(80).optional(),
+  }),
+  z.object({
+    action: z.literal("verify_email_otp"),
+    email: z.string().email().max(120),
+    otp: z.string().min(4).max(8),
+    role: z.enum(["worker", "customer", "admin"]).default("worker"),
     fullName: z.string().min(2).max(80).optional(),
     language: z.enum(["en", "hi", "mr"]).optional(),
   }),
@@ -75,6 +91,7 @@ export async function POST(req: Request) {
 
     const body = parsed.data;
     const cookieStore = await cookies();
+    const origin = new URL(req.url).origin || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
     if (body.action === "send_otp") {
       const e164Phone = normalizeIndianPhone(body.phone);
@@ -106,12 +123,134 @@ export async function POST(req: Request) {
         }
       }
 
-      // Demo fallback when Supabase env vars are not configured
       return NextResponse.json({
         ok: true,
         mode: "demo_simulated",
         phoneMasked: maskPhoneNumber(e164Phone),
         message: "Supabase SMS keys not configured — Demo OTP mode active (use 123456).",
+      });
+    }
+
+    if (body.action === "send_email_verification") {
+      const email = body.email.trim().toLowerCase();
+      const callbackUrl = `${origin}/auth/callback?role=${body.role}`;
+
+      if (isSupabaseServerConfigured()) {
+        const supabase = await createSupabaseServerClient();
+        if (supabase) {
+          if (body.password) {
+            const { error } = await supabase.auth.signUp({
+              email,
+              password: body.password,
+              options: {
+                emailRedirectTo: callbackUrl,
+                data: {
+                  role: body.role,
+                  full_name: body.fullName ? sanitizeText(body.fullName, 80) : undefined,
+                },
+              },
+            });
+            if (error) {
+              return NextResponse.json(
+                { error: `Supabase email signup failed: ${error.message}` },
+                { status: 400 }
+              );
+            }
+          } else {
+            const { error } = await supabase.auth.signInWithOtp({
+              email,
+              options: {
+                emailRedirectTo: callbackUrl,
+                shouldCreateUser: true,
+                data: {
+                  role: body.role,
+                  full_name: body.fullName ? sanitizeText(body.fullName, 80) : undefined,
+                },
+              },
+            });
+            if (error) {
+              return NextResponse.json(
+                { error: `Supabase email verification failed: ${error.message}` },
+                { status: 400 }
+              );
+            }
+          }
+
+          return NextResponse.json({
+            ok: true,
+            mode: "supabase_email",
+            email,
+            message: `Verification email & OTP sent via Supabase to ${email}. Click the link in your inbox or enter the code below.`,
+          });
+        }
+      }
+
+      return NextResponse.json({
+        ok: true,
+        mode: "demo_simulated",
+        email,
+        demoVerifyUrl: `${origin}/auth/callback?demoEmail=${encodeURIComponent(email)}&role=${body.role}`,
+        message: `Supabase keys not configured — Demo Email Verification active for ${email} (use code 123456 or click the demo link).`,
+      });
+    }
+
+    if (body.action === "verify_email_otp") {
+      const email = body.email.trim().toLowerCase();
+      const token = body.otp.trim();
+      let verifiedViaSupabase = false;
+      let resolvedFullName = body.fullName;
+
+      if (isSupabaseServerConfigured()) {
+        const supabase = await createSupabaseServerClient();
+        if (supabase) {
+          // Try standard email OTP first, then signup confirmation OTP
+          let res = await supabase.auth.verifyOtp({
+            email,
+            token,
+            type: "email",
+          });
+          if (res.error) {
+            res = await supabase.auth.verifyOtp({
+              email,
+              token,
+              type: "signup",
+            });
+          }
+          if (res.error || !res.data.user) {
+            return NextResponse.json(
+              { error: res.error?.message || "Invalid or expired email verification code." },
+              { status: 401 }
+            );
+          }
+          verifiedViaSupabase = true;
+          resolvedFullName =
+            resolvedFullName ||
+            (res.data.user.user_metadata?.full_name as string | undefined);
+        }
+      } else {
+        if (!["123456", "0000", "2026"].includes(token)) {
+          return NextResponse.json(
+            { error: "Invalid email OTP. Use demo code 123456 when Supabase is not configured." },
+            { status: 401 }
+          );
+        }
+      }
+
+      const lang = body.language || "en";
+      cookieStore.set("kaam_setu_lang", lang, { path: "/", maxAge: 60 * 60 * 24 * 365 });
+
+      const session = await buildSessionForRole({
+        role: body.role,
+        language: lang,
+        fullName: resolvedFullName,
+        contactLabel: email,
+      });
+
+      await setSessionCookie(session);
+      return NextResponse.json({
+        ok: true,
+        session,
+        authMode: verifiedViaSupabase ? "supabase_email" : "demo_simulated",
       });
     }
 
@@ -160,7 +299,6 @@ export async function POST(req: Request) {
           verifiedViaSupabase = true;
         }
       } else {
-        // Demo OTP fallback when Supabase is not configured
         if (!["123456", "0000", "2026"].includes(body.otp.trim())) {
           return NextResponse.json(
             { error: "Invalid OTP. Use demo OTP 123456 when Supabase SMS is not configured." },
@@ -172,35 +310,12 @@ export async function POST(req: Request) {
       const lang = body.language || "en";
       cookieStore.set("kaam_setu_lang", lang, { path: "/", maxAge: 60 * 60 * 24 * 365 });
 
-      const defaultWorker = state.workers[0];
-      const defaultCustomer = state.users.find((u) => u.role === "customer")!;
-      const defaultAdmin = state.users.find((u) => u.role === "admin")!;
-
-      const session: SessionPayload =
-        body.role === "worker"
-          ? {
-              profileId: defaultWorker.profileId,
-              workerId: defaultWorker.id,
-              fullName: body.fullName ? sanitizeText(body.fullName, 80) : defaultWorker.fullName,
-              role: "worker",
-              language: lang,
-              phoneMasked: maskPhoneNumber(e164Phone),
-            }
-          : body.role === "customer"
-          ? {
-              profileId: defaultCustomer.id,
-              fullName: body.fullName ? sanitizeText(body.fullName, 80) : defaultCustomer.fullName,
-              role: "customer",
-              language: lang,
-              phoneMasked: maskPhoneNumber(e164Phone),
-            }
-          : {
-              profileId: defaultAdmin.id,
-              fullName: defaultAdmin.fullName,
-              role: "admin",
-              language: lang,
-              phoneMasked: defaultAdmin.phoneMasked,
-            };
+      const session = await buildSessionForRole({
+        role: body.role,
+        language: lang,
+        fullName: body.fullName,
+        contactLabel: maskPhoneNumber(e164Phone),
+      });
 
       await setSessionCookie(session);
       return NextResponse.json({
@@ -230,24 +345,8 @@ export async function POST(req: Request) {
         language: lang,
         phoneMasked: worker.phoneMasked,
       };
-    } else if (body.role === "customer") {
-      const customer = state.users.find((u) => u.role === "customer")!;
-      session = {
-        profileId: customer.id,
-        fullName: customer.fullName,
-        role: "customer",
-        language: lang,
-        phoneMasked: customer.phoneMasked,
-      };
     } else {
-      const admin = state.users.find((u) => u.role === "admin")!;
-      session = {
-        profileId: admin.id,
-        fullName: admin.fullName,
-        role: "admin",
-        language: lang,
-        phoneMasked: admin.phoneMasked,
-      };
+      session = await buildSessionForRole({ role: body.role, language: lang });
     }
 
     await setSessionCookie(session);
