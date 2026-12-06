@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { signSessionToken, verifySessionToken } from "@/lib/auth";
 import { calculateTrustScore } from "@/lib/trust-score";
 import { runVoiceOnboardingAgent } from "@/lib/ai/voice-onboarding";
-import { runIntelligentJobMatching } from "@/lib/ai/job-matching";
+import { runHybridJobMatching, runIntelligentJobMatching } from "@/lib/ai/job-matching";
 import {
   issueWorkPassportCredential,
   verifyWorkPassportCredential,
@@ -19,6 +19,7 @@ import {
   markNotificationsRead,
   submitVerifiedReview,
   transitionApplicationStatus,
+  updateWorkerSettings,
 } from "@/lib/store";
 
 describe("KAAM-SETU V2.0 Core Verification Suite", () => {
@@ -246,5 +247,22 @@ describe("KAAM-SETU V2.0 Core Verification Suite", () => {
     await markNotificationsRead();
     const afterNotifs = await listNotifications();
     expect(afterNotifs.every((n) => n.isRead)).toBe(true);
+
+    const updatedWorker = await updateWorkerSettings({
+      workerId: created.worker.id,
+      dailyRateInr: 950,
+      bio: "Updated bio for apartment renovations and CPVC retrofits.",
+    });
+    expect(updatedWorker?.dailyRateInr).toBe(950);
+
+    const state = await getStore();
+    const hybrid = await runHybridJobMatching(state.workers, state.portfolioItems, {
+      trade: "Plumber",
+      lat: 18.5089,
+      lng: 73.9259,
+      queryText: "leaking pipe Hadapsar",
+    });
+    expect(hybrid.length).toBeGreaterThan(0);
+    expect(hybrid[0].worker.trade).toBe("Plumber");
   });
 });

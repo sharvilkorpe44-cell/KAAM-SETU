@@ -2,14 +2,17 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import {
   Briefcase,
   Camera,
   CheckCircle2,
   Download,
+  Edit3,
   Lock,
   Mic,
   QrCode,
+  Save,
   ShieldCheck,
   Trash2,
   WifiOff,
@@ -19,13 +22,21 @@ import { TrustScoreCard } from "@/components/TrustScoreCard";
 import { ResumePdfButton } from "@/components/ResumePdfButton";
 import { cacheOfflineData, enqueueOfflineAction, readOfflineData } from "@/lib/offline-db";
 import type {
+  JobApplication,
   JobPosting,
   PortfolioItem,
+  PreferredWorkType,
+  TradeType,
   VerifiedReview,
   WorkerProfile,
 } from "@/types/domain";
 
+interface WorkerJoinedApp extends JobApplication {
+  job: JobPosting | null;
+}
+
 export default function WorkerDashboardPage() {
+  const tPages = useTranslations("pages");
   const { persona, isOnline, toast, switchPersona } = useApp();
   const activeWorkerId = persona.workerId || "wrk_01";
 
@@ -33,26 +44,55 @@ export default function WorkerDashboardPage() {
   const [portfolio, setPortfolio] = useState<PortfolioItem[]>([]);
   const [reviews, setReviews] = useState<VerifiedReview[]>([]);
   const [jobs, setJobs] = useState<JobPosting[]>([]);
+  const [myApps, setMyApps] = useState<WorkerJoinedApp[]>([]);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [editForm, setEditForm] = useState({
+    fullName: "",
+    trade: "Plumber" as TradeType,
+    skillsText: "",
+    dailyRateInr: 850,
+    preferredWorkType: "daily" as PreferredWorkType,
+    locality: "",
+    city: "",
+    bio: "",
+  });
   const [loading, setLoading] = useState(true);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [wRes, jRes] = await Promise.all([
+      const [wRes, jRes, pRes] = await Promise.all([
         fetch(`/api/workers/${activeWorkerId}`),
         fetch("/api/jobs?status=open"),
+        fetch(`/api/pipeline?workerId=${activeWorkerId}`),
       ]);
       if (wRes.ok) {
         const wData = await wRes.json();
         setWorker(wData.worker);
         setPortfolio(wData.portfolio || []);
         setReviews(wData.reviews || []);
+        if (wData.worker) {
+          setEditForm({
+            fullName: wData.worker.fullName,
+            trade: wData.worker.trade,
+            skillsText: wData.worker.skills.join(", "),
+            dailyRateInr: wData.worker.dailyRateInr,
+            preferredWorkType: wData.worker.preferredWorkType || "daily",
+            locality: wData.worker.locality,
+            city: wData.worker.city,
+            bio: wData.worker.bio,
+          });
+        }
         await cacheOfflineData(`worker_${activeWorkerId}`, wData);
       }
       if (jRes.ok) {
         const jData = await jRes.json();
         setJobs(jData.jobs || []);
         await cacheOfflineData("open_jobs", jData.jobs || []);
+      }
+      if (pRes.ok) {
+        const pData = await pRes.json();
+        setMyApps(pData.applications || []);
       }
     } catch {
       const cachedWorker = await readOfflineData<{
@@ -121,6 +161,47 @@ export default function WorkerDashboardPage() {
       const data = await res.json();
       setWorker(data.worker);
       toast({ title: "Privacy control updated", variant: "success" });
+    }
+  };
+
+  const handleSaveProfileEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!worker) return;
+    const res = await fetch(`/api/workers/${worker.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        fullName: editForm.fullName,
+        trade: editForm.trade,
+        skills: editForm.skillsText.split(",").map((s) => s.trim()).filter(Boolean),
+        dailyRateInr: Number(editForm.dailyRateInr),
+        preferredWorkType: editForm.preferredWorkType,
+        locality: editForm.locality,
+        city: editForm.city,
+        bio: editForm.bio,
+      }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      setWorker(data.worker);
+      setEditingProfile(false);
+      toast({ title: "Profile & Trust Score Updated", variant: "success" });
+    }
+  };
+
+  const handleWorkerConfirmComplete = async (applicationId: string) => {
+    const res = await fetch("/api/pipeline", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        applicationId,
+        nextStatus: "completed",
+        actorRole: "worker",
+      }),
+    });
+    if (res.ok) {
+      toast({ title: "Job Completion Confirmed", variant: "success" });
+      await loadData();
     }
   };
 
@@ -299,7 +380,7 @@ export default function WorkerDashboardPage() {
           <div className="rounded-2xl border border-border bg-card p-5 space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="font-bold text-lg">Nearby Open Jobs — 1-Tap Apply</h2>
+                <h2 className="font-bold text-lg">{tPages("workerNearbyJobs")}</h2>
                 <p className="text-xs text-muted-foreground">
                   Works even on unstable mobile internet (queued offline in IndexedDB).
                 </p>
@@ -342,10 +423,132 @@ export default function WorkerDashboardPage() {
               ))}
             </div>
           </div>
+
+          {/* Worker Work History & Active Applications */}
+          <div className="rounded-2xl border border-border bg-card p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-bold text-lg">{tPages("workerHistory")} ({myApps.length})</h2>
+              <Link href="/pipeline" className="text-xs font-bold text-primary hover:underline">
+                Open Full Pipeline
+              </Link>
+            </div>
+            {myApps.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                No active applications yet. Use 1-Tap Apply above to get started.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {myApps.map((app) => (
+                  <div
+                    key={app.id}
+                    className="rounded-xl border border-border p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                  >
+                    <div>
+                      <div className="font-bold text-sm">{app.job?.title || app.jobId}</div>
+                      <div className="text-muted-foreground">
+                        {app.job ? `${app.job.locality}, ${app.job.city}` : ""} • Status:{" "}
+                        <strong className="uppercase text-primary">{app.status.replace("_", " ")}</strong>
+                      </div>
+                    </div>
+                    {(app.status === "hired" || app.status === "in_progress") && (
+                      <button
+                        type="button"
+                        onClick={() => handleWorkerConfirmComplete(app.id)}
+                        className="rounded-xl bg-emerald-600 text-white px-3 py-1.5 font-bold self-start sm:self-center"
+                      >
+                        Mark Work Done
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Right: Simulated eKYC, Resume PDF, Privacy & Data Controls */}
+        {/* Right: Edit Profile, Simulated eKYC, Resume PDF, Privacy & Data Controls */}
         <div className="lg:col-span-5 space-y-6">
+          <div className="rounded-2xl border border-border bg-card p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="font-bold text-base flex items-center gap-2">
+                <Edit3 className="h-4 w-4 text-primary" />
+                Manage Profile &amp; Skills
+              </h2>
+              <button
+                type="button"
+                onClick={() => setEditingProfile(!editingProfile)}
+                className="text-xs font-bold text-primary hover:underline"
+              >
+                {editingProfile ? "Cancel" : "Edit Details"}
+              </button>
+            </div>
+            {!editingProfile ? (
+              <div className="text-xs text-muted-foreground space-y-1">
+                <div><strong>Trade:</strong> {worker.trade} ({worker.preferredWorkType || "daily"})</div>
+                <div><strong>Rate:</strong> ₹{worker.dailyRateInr}/day • <strong>Area:</strong> {worker.locality}, {worker.city}</div>
+                <div className="truncate"><strong>Skills:</strong> {worker.skills.join(", ")}</div>
+              </div>
+            ) : (
+              <form onSubmit={handleSaveProfileEdit} className="space-y-3 text-xs">
+                <input
+                  value={editForm.fullName}
+                  onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })}
+                  placeholder="Full Name"
+                  className="w-full h-9 rounded-lg border border-input bg-background px-2.5"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="number"
+                    value={editForm.dailyRateInr}
+                    onChange={(e) => setEditForm({ ...editForm, dailyRateInr: Number(e.target.value) })}
+                    placeholder="Daily Rate (INR)"
+                    className="w-full h-9 rounded-lg border border-input bg-background px-2.5"
+                  />
+                  <select
+                    value={editForm.preferredWorkType}
+                    onChange={(e) => setEditForm({ ...editForm, preferredWorkType: e.target.value as PreferredWorkType })}
+                    className="w-full h-9 rounded-lg border border-input bg-background px-2"
+                  >
+                    <option value="daily">Daily Wage</option>
+                    <option value="contract">Fixed Contract</option>
+                    <option value="hourly">Hourly</option>
+                  </select>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    value={editForm.locality}
+                    onChange={(e) => setEditForm({ ...editForm, locality: e.target.value })}
+                    placeholder="Locality"
+                    className="w-full h-9 rounded-lg border border-input bg-background px-2.5"
+                  />
+                  <input
+                    value={editForm.city}
+                    onChange={(e) => setEditForm({ ...editForm, city: e.target.value })}
+                    placeholder="City"
+                    className="w-full h-9 rounded-lg border border-input bg-background px-2.5"
+                  />
+                </div>
+                <input
+                  value={editForm.skillsText}
+                  onChange={(e) => setEditForm({ ...editForm, skillsText: e.target.value })}
+                  placeholder="Comma-separated skills"
+                  className="w-full h-9 rounded-lg border border-input bg-background px-2.5"
+                />
+                <textarea
+                  rows={2}
+                  value={editForm.bio}
+                  onChange={(e) => setEditForm({ ...editForm, bio: e.target.value })}
+                  className="w-full rounded-lg border border-input bg-background p-2"
+                />
+                <button
+                  type="submit"
+                  className="w-full h-9 rounded-xl bg-primary text-primary-foreground font-bold inline-flex items-center justify-center gap-1.5"
+                >
+                  <Save className="h-3.5 w-3.5" /> Save Profile Changes
+                </button>
+              </form>
+            )}
+          </div>
           <div className="rounded-2xl border border-border bg-card p-5 space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="font-bold text-base flex items-center gap-2">

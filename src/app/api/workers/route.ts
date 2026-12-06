@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { runIntelligentJobMatching } from "@/lib/ai/job-matching";
+import { runHybridJobMatching } from "@/lib/ai/job-matching";
 import { getPrivacyAwareCoords, resolveLocationCoords } from "@/lib/geo";
 import { checkRateLimit } from "@/lib/security";
 import { setSessionCookie } from "@/lib/auth";
@@ -40,6 +40,7 @@ export async function GET(req: Request) {
   const trade = searchParams.get("trade") || undefined;
   const city = searchParams.get("city") || undefined;
   const availability = searchParams.get("availability") || undefined;
+  const preferredWorkType = searchParams.get("workType") || undefined;
   const minTrust = Number(searchParams.get("minTrust") || 0);
   const minRating = Number(searchParams.get("minRating") || 0);
   const minExp = Number(searchParams.get("minExp") || 0);
@@ -57,6 +58,7 @@ export async function GET(req: Request) {
     if (trade && trade !== "All" && w.trade.toLowerCase() !== trade.toLowerCase()) return false;
     if (city && city !== "All" && w.city.toLowerCase() !== city.toLowerCase()) return false;
     if (availability && availability !== "All" && w.availability !== availability) return false;
+    if (preferredWorkType && preferredWorkType !== "All" && w.preferredWorkType !== preferredWorkType) return false;
     if (w.trustScore < minTrust) return false;
     if (w.ratingAvg < minRating) return false;
     if (w.experienceYears < minExp) return false;
@@ -73,12 +75,14 @@ export async function GET(req: Request) {
     filtered = state.workers;
   }
 
-  const matches = runIntelligentJobMatching(filtered, state.portfolioItems, {
-    trade,
-    lat,
-    lng,
-    queryText: q,
-  }).map((m) => {
+  const matches = (
+    await runHybridJobMatching(filtered, state.portfolioItems, {
+      trade,
+      lat,
+      lng,
+      queryText: q,
+    })
+  ).map((m) => {
     const safeCoords = getPrivacyAwareCoords(
       m.worker.id,
       m.worker.latitude,

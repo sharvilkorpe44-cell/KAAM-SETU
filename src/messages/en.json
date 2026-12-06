@@ -27,6 +27,12 @@
     "evidence": "Evidence: What can the worker actually do?",
     "reputation": "Reputation: How reliably does the worker deliver?"
   },
+  "pages": {
+    "discoverTitle": "Discover Nearby Verified Workers",
+    "discoverSubtitle": "Search naturally, filter by Trust Score & trade, inspect portfolio evidence, and view match explanations.",
+    "workerNearbyJobs": "Nearby Open Jobs — 1-Tap Apply",
+    "workerHistory": "My Work History & Applications"
+  },
   "common": {
     "offlineBanner": "Offline Mode Active — Viewing cached profiles & queueing actions locally.",
     "lowBandwidth": "Lite Mode",

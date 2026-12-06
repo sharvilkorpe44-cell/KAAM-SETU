@@ -2,16 +2,26 @@
 
 import React, { useEffect, useState } from "react";
 import { Award, BarChart3, Clock, Info, Mic, ShieldCheck, TrendingUp, Users } from "lucide-react";
-import type { PlatformMetrics } from "@/types/domain";
+import type { MatchExplanation, PlatformMetrics, WorkerProfile } from "@/types/domain";
 
 export default function ImpactAnalyticsPage() {
   const [metrics, setMetrics] = useState<PlatformMetrics | null>(null);
+  const [workers, setWorkers] = useState<WorkerProfile[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch("/api/health")
-      .then((r) => r.json())
-      .then((d) => setMetrics(d.metrics || null))
+    Promise.all([
+      fetch("/api/health").then((r) => r.json()),
+      fetch("/api/workers").then((r) => r.json()),
+    ])
+      .then(([hData, wData]) => {
+        setMetrics(hData.metrics || null);
+        setWorkers(
+          Array.isArray(wData.workers)
+            ? wData.workers.map((m: MatchExplanation) => m.worker)
+            : []
+        );
+      })
       .finally(() => setLoading(false));
   }, []);
 
@@ -26,6 +36,17 @@ export default function ImpactAnalyticsPage() {
 
   const s = metrics.seeded;
   const l = metrics.live;
+
+  // Compute trade breakdown & city coverage from current roster
+  const tradeCounts = new Map<string, number>();
+  const cityCounts = new Map<string, number>();
+  workers.forEach((w) => {
+    tradeCounts.set(w.trade, (tradeCounts.get(w.trade) || 0) + 1);
+    cityCounts.set(w.city, (cityCounts.get(w.city) || 0) + 1);
+  });
+  const topTrades = Array.from(tradeCounts.entries()).sort((a, b) => b[1] - a[1]);
+  const topCities = Array.from(cityCounts.entries()).sort((a, b) => b[1] - a[1]);
+  const maxTradeCount = Math.max(1, ...topTrades.map(([, c]) => c));
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-8">
@@ -102,6 +123,49 @@ export default function ImpactAnalyticsPage() {
               </div>
             );
           })}
+        </div>
+      </section>
+
+      {/* Trade & City Distribution Charts */}
+      <section className="grid md:grid-cols-2 gap-6">
+        <div className="rounded-2xl border border-border bg-card p-5 space-y-3">
+          <h3 className="font-bold text-base">Workforce Distribution by Trade ({workers.length})</h3>
+          <div className="space-y-2.5">
+            {topTrades.map(([trade, count]) => (
+              <div key={trade} className="space-y-1 text-xs">
+                <div className="flex justify-between font-medium">
+                  <span>{trade}</span>
+                  <span className="font-mono font-bold">{count}</span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-teal-600 to-saffron-500"
+                    style={{ width: `${Math.round((count / maxTradeCount) * 100)}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-border bg-card p-5 space-y-3">
+          <h3 className="font-bold text-base">City Footprint Across India</h3>
+          <div className="space-y-2.5">
+            {topCities.map(([city, count]) => (
+              <div key={city} className="space-y-1 text-xs">
+                <div className="flex justify-between font-medium">
+                  <span>{city}</span>
+                  <span className="font-mono font-bold">{count} workers</span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-primary"
+                    style={{ width: `${Math.round((count / Math.max(1, workers.length)) * 100)}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </section>
 

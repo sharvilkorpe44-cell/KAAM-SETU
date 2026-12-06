@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { AlertTriangle, Camera, CheckCircle2, Film, Loader2, Sparkles, Upload } from "lucide-react";
 import { useApp } from "@/components/AppProvider";
 import { BeforeAfterSlider } from "@/components/BeforeAfterSlider";
+import { enqueueOfflineAction } from "@/lib/offline-db";
 import type { VisualSkillAnalysis } from "@/lib/ai/visual-skill";
 import type { PortfolioItem, TradeType, WorkerProfile } from "@/types/domain";
 
@@ -19,7 +20,7 @@ function makeSampleUploadDataUrl(label: string, color: string): string {
 }
 
 export default function PortfolioGalleryPage() {
-  const { persona, toast } = useApp();
+  const { persona, isOnline, toast } = useApp();
   const activeWorkerId = persona.workerId || "wrk_01";
 
   const [worker, setWorker] = useState<WorkerProfile | null>(null);
@@ -130,23 +131,41 @@ export default function PortfolioGalleryPage() {
       return;
     }
     setSaving(true);
+    const payload = {
+      action: "save",
+      workerId: activeWorkerId,
+      title: analysis.portfolioTitle,
+      description: analysis.professionalDescription,
+      trade: analysis.suggestedTrade,
+      detectedSkills: analysis.detectedSkills,
+      imageUrl: previewUrl,
+      beforeImageUrl: beforeUrl || undefined,
+      videoUrl: videoUrl || undefined,
+      aiConfidence: analysis.confidence,
+      humanConfirmed: true,
+    };
     try {
+      if (!isOnline) {
+        await enqueueOfflineAction({
+          type: "portfolio_upload",
+          endpoint: "/api/portfolio",
+          payload,
+        });
+        toast({
+          title: "Saved to Offline Upload Queue",
+          description: "Your portfolio evidence will upload automatically once internet returns.",
+        });
+        setPreviewUrl("");
+        setBeforeUrl("");
+        setVideoUrl("");
+        setAnalysis(null);
+        setHumanConfirmed(false);
+        return;
+      }
       const res = await fetch("/api/portfolio", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "save",
-          workerId: activeWorkerId,
-          title: analysis.portfolioTitle,
-          description: analysis.professionalDescription,
-          trade: analysis.suggestedTrade,
-          detectedSkills: analysis.detectedSkills,
-          imageUrl: previewUrl,
-          beforeImageUrl: beforeUrl || undefined,
-          videoUrl: videoUrl || undefined,
-          aiConfidence: analysis.confidence,
-          humanConfirmed: true,
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok) {

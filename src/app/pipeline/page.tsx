@@ -11,6 +11,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useApp } from "@/components/AppProvider";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { FairEmploymentBrief } from "@/lib/ai/fair-employment";
 import type {
   JobApplication,
@@ -60,9 +61,26 @@ export default function PipelinePage() {
 
   useEffect(() => {
     loadPipeline();
-    // Polling fallback when Supabase Realtime isn't configured
+    // Supabase Realtime subscription when configured + polling fallback
+    const supabase = createSupabaseBrowserClient();
+    const channel = supabase
+      ?.channel("kaam-setu-pipeline")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "job_applications" },
+        () => {
+          loadPipeline();
+        }
+      )
+      .subscribe();
+
     const timer = setInterval(loadPipeline, 12000);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      if (channel && supabase) {
+        supabase.removeChannel(channel);
+      }
+    };
   }, [loadPipeline]);
 
   const handleTransition = async (applicationId: string, nextStatus: PipelineStatus) => {

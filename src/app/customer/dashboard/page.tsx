@@ -2,12 +2,17 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Briefcase, Compass, PlusCircle, Sparkles, Users, Zap } from "lucide-react";
-import type { JobPosting } from "@/types/domain";
+import { Briefcase, Compass, PlusCircle, Sparkles, Star, Users, Zap } from "lucide-react";
+import type { JobApplication, JobPosting, WorkerProfile } from "@/types/domain";
+
+interface PipelinePreview extends JobApplication {
+  job: JobPosting | null;
+  worker: WorkerProfile | null;
+}
 
 export default function CustomerDashboardPage() {
   const [jobs, setJobs] = useState<JobPosting[]>([]);
-  const [appsCount, setAppsCount] = useState(0);
+  const [apps, setApps] = useState<PipelinePreview[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -17,10 +22,14 @@ export default function CustomerDashboardPage() {
     ])
       .then(([jData, pData]) => {
         setJobs(jData.jobs || []);
-        setAppsCount((pData.applications || []).length);
+        setApps(pData.applications || []);
       })
       .finally(() => setLoading(false));
   }, []);
+
+  const shortlistedOrHired = apps.filter((a) =>
+    ["shortlisted", "hired", "in_progress", "completed"].includes(a.status)
+  );
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-8">
@@ -65,7 +74,7 @@ export default function CustomerDashboardPage() {
         </Link>
         <Link href="/pipeline" className="rounded-2xl border border-border bg-card p-5 hover:border-primary/50 transition-colors">
           <Zap className="h-6 w-6 text-teal-600 mb-2" />
-          <div className="font-bold">Hiring Pipeline ({appsCount})</div>
+          <div className="font-bold">Hiring Pipeline ({apps.length})</div>
           <p className="text-xs text-muted-foreground mt-1">Shortlist, hire, confirm &amp; review</p>
         </Link>
         <Link href="/assistant" className="rounded-2xl border border-border bg-card p-5 hover:border-primary/50 transition-colors">
@@ -73,6 +82,55 @@ export default function CustomerDashboardPage() {
           <div className="font-bold">Smart Job &amp; Fair Wage AI</div>
           <p className="text-xs text-muted-foreground mt-1">Natural language to structured job</p>
         </Link>
+      </div>
+
+      {/* Shortlisted & Active Hires */}
+      <div className="rounded-3xl border border-border bg-card p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xl font-bold flex items-center gap-2">
+            <Users className="h-5 w-5 text-saffron-600" />
+            Shortlisted &amp; Active Workers ({shortlistedOrHired.length})
+          </h2>
+          <Link href="/pipeline" className="text-xs font-bold text-primary hover:underline">
+            Manage All in Pipeline →
+          </Link>
+        </div>
+
+        {loading ? (
+          <div className="h-28 rounded-2xl bg-muted animate-pulse" />
+        ) : shortlistedOrHired.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No shortlisted or hired workers yet. Discover workers to shortlist them.
+          </p>
+        ) : (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {shortlistedOrHired.map((app) => (
+              <div key={app.id} className="rounded-2xl border border-border p-4 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="rounded-full bg-primary/15 text-primary px-2.5 py-0.5 font-bold uppercase">
+                    {app.status.replace("_", " ")}
+                  </span>
+                  <span className="font-semibold text-saffron-600 inline-flex items-center gap-1">
+                    <Star className="h-3.5 w-3.5 fill-current" />
+                    {app.worker?.ratingAvg.toFixed(1) || "4.8"}
+                  </span>
+                </div>
+                <div className="font-bold text-sm">
+                  {app.worker ? (
+                    <Link href={`/workers/${app.worker.id}`} className="hover:underline">
+                      {app.worker.fullName} ({app.worker.trade})
+                    </Link>
+                  ) : (
+                    app.workerId
+                  )}
+                </div>
+                <div className="text-xs text-muted-foreground truncate">
+                  Job: {app.job?.title || app.jobId}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Posted Jobs */}

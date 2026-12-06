@@ -5,6 +5,13 @@ import { buildSeedDataset } from "./seed-data";
 import { calculateTrustScore } from "./trust-score";
 import { resolveLocationCoords } from "./geo";
 import { computeImageSha256, maskPhoneNumber, sanitizeText } from "./security";
+import {
+  syncFullSeedToSupabaseIfEmpty,
+  syncJobToSupabase,
+  syncPassportToSupabase,
+  syncPortfolioToSupabase,
+  syncWorkerToSupabase,
+} from "./supabase/sync";
 import type {
   AppLanguage,
   AppNotification,
@@ -88,6 +95,7 @@ async function initStore(): Promise<StoreState> {
 
   global.__kaamSetuStore = state;
   saveStoreToDisk(state);
+  void syncFullSeedToSupabaseIfEmpty(state);
   return state;
 }
 
@@ -246,6 +254,8 @@ export async function createOrUpdateWorker(input: {
   const passport = await issueWorkPassportCredential(worker, "active");
   state.passports.unshift(passport);
   saveStoreToDisk(state);
+  void syncWorkerToSupabase(worker);
+  void syncPassportToSupabase(passport);
   return { worker, passport };
 }
 
@@ -310,6 +320,9 @@ export async function addPortfolioEvidence(input: {
     const existingIdx = state.passports.findIndex((p) => p.workerId === worker.id);
     if (existingIdx >= 0) state.passports[existingIdx] = newPassport;
     else state.passports.unshift(newPassport);
+    void syncPortfolioToSupabase(item, worker.passportCode);
+    void syncWorkerToSupabase(worker);
+    void syncPassportToSupabase(newPassport);
   }
   saveStoreToDisk(state);
   return { item, duplicateDetected, worker };
@@ -362,6 +375,7 @@ export async function createJobPosting(input: {
 
   state.jobs.unshift(job);
   saveStoreToDisk(state);
+  void syncJobToSupabase(job);
   return job;
 }
 
@@ -540,6 +554,11 @@ export async function submitVerifiedReview(input: {
     return { review: null, worker: null, error: "A verified review already exists for this job." };
   }
 
+  const normalizedComment = sanitizeText(input.comment, 500);
+  const duplicateReviewText = state.reviews.some(
+    (r) => r.comment.trim().toLowerCase() === normalizedComment.toLowerCase()
+  );
+
   const clampedRating = Math.min(5, Math.max(1, Math.round(input.rating)));
   const review: VerifiedReview = {
     id: `rev_live_${Date.now().toString(36)}`,
@@ -552,11 +571,27 @@ export async function submitVerifiedReview(input: {
     qualityScore: Math.min(5, Math.max(1, input.qualityScore)),
     punctualityScore: Math.min(5, Math.max(1, input.punctualityScore)),
     behaviorScore: Math.min(5, Math.max(1, input.behaviorScore)),
-    comment: sanitizeText(input.comment, 500),
+    comment: normalizedComment,
     isVerifiedHire: true,
-    flaggedSuspicious: false,
+    flaggedSuspicious: duplicateReviewText,
     createdAt: new Date().toISOString(),
   };
+
+  if (duplicateReviewText) {
+    state.fraudAlerts.unshift({
+      id: `fa_rev_${Date.now().toString(36)}`,
+      targetType: "review",
+      targetId: review.id,
+      workerId: app.workerId,
+      severity: "low",
+      alertType: "duplicate_review_phrasing",
+      signalSummary:
+        "Review Signal: Newly submitted review matches existing review wording. Marked for human verification.",
+      metadata: { applicationId: app.id },
+      status: "open",
+      createdAt: new Date().toISOString(),
+    });
+  }
 
   state.reviews.unshift(review);
   app.status = "reviewed";
@@ -571,6 +606,18 @@ export async function submitVerifiedReview(input: {
     const refreshed = await issueWorkPassportCredential(worker, "active");
     const ppIdx = state.passports.findIndex((p) => p.workerId === worker.id);
     if (ppIdx >= 0) state.passports[ppIdx] = refreshed;
+    state.notifications.unshift({
+      id: `notif_rev_${Date.now().toString(36)}`,
+      profileId: worker.profileId,
+      title: `New ${clampedRating}★ Verified Review`,
+      message: `${review.customerName} left a verified review. Trust Score is now ${worker.trustScore}/100.`,
+      category: "trust",
+      link: `/workers/${worker.id}`,
+      isRead: false,
+      createdAt: new Date().toISOString(),
+    });
+    void syncWorkerToSupabase(worker);
+    void syncPassportToSupabase(refreshed);
   }
 
   saveStoreToDisk(state);
@@ -579,6 +626,14 @@ export async function submitVerifiedReview(input: {
 
 export async function updateWorkerSettings(input: {
   workerId: string;
+  fullName?: string;
+  trade?: TradeType;
+  skills?: string[];
+  experienceYears?: number;
+  dailyRateInr?: number;
+  city?: string;
+  locality?: string;
+  bio?: string;
   availability?: WorkerProfile["availability"];
   preferredWorkType?: PreferredWorkType;
   privacySettings?: Partial<PrivacySettings>;
@@ -589,6 +644,31 @@ export async function updateWorkerSettings(input: {
   const worker = state.workers.find((w) => w.id === input.workerId);
   if (!worker) return null;
 
+  if (input.fullName && input.fullName.trim().length >= 2) {
+    worker.fullName = sanitizeText(input.fullName, 80);
+  }
+  if (input.trade) worker.trade = input.trade;
+  if (input.skills && input.skills.length > 0) {
+    worker.skills = input.skills.map((s) => sanitizeText(s, 40)).filter(Boolean);
+  }
+  if (typeof input.experienceYears === "number" && input.experienceYears > 0) {
+    worker.experienceYears = input.experienceYears;
+  }
+  if (typeof input.dailyRateInr === "number" && input.dailyRateInr >= 300) {
+    worker.dailyRateInr = input.dailyRateInr;
+  }
+  if (input.city || input.locality) {
+    const nextCity = input.city ? sanitizeText(input.city, 40) : worker.city;
+    const nextLocality = input.locality ? sanitizeText(input.locality, 50) : worker.locality;
+    const coords = resolveLocationCoords(`${nextLocality} ${nextCity}`);
+    worker.city = nextCity;
+    worker.locality = nextLocality;
+    worker.latitude = coords.lat;
+    worker.longitude = coords.lng;
+  }
+  if (typeof input.bio === "string" && input.bio.trim().length >= 5) {
+    worker.bio = sanitizeText(input.bio, 400);
+  }
   if (input.availability) worker.availability = input.availability;
   if (input.preferredWorkType) worker.preferredWorkType = input.preferredWorkType;
   if (input.privacySettings) {
@@ -610,6 +690,8 @@ export async function updateWorkerSettings(input: {
   if (ppIdx >= 0) state.passports[ppIdx] = refreshed;
 
   saveStoreToDisk(state);
+  void syncWorkerToSupabase(worker);
+  void syncPassportToSupabase(refreshed);
   return worker;
 }
 

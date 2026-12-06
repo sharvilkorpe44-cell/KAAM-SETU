@@ -1,4 +1,6 @@
+import { generateGeminiJson } from "./gemini-client";
 import { haversineKm } from "../geo";
+import { queryNearbyWorkersViaPostGis } from "../supabase/sync";
 import type { MatchExplanation, PortfolioItem, WorkerProfile } from "@/types/domain";
 
 export interface MatchQuery {
@@ -105,4 +107,73 @@ export function runIntelligentJobMatching(
   });
 
   return scored.sort((a, b) => b.matchPercentage - a.matchPercentage || a.distanceKm - b.distanceKm);
+}
+
+/**
+ * Hybrid Intelligent Matcher: combines SQL/PostGIS distance + weighted scoring,
+ * and enhances top match explanations via Gemini when GEMINI_API_KEY is configured.
+ */
+export async function runHybridJobMatching(
+  workers: WorkerProfile[],
+  portfolioItems: PortfolioItem[],
+  query: MatchQuery
+): Promise<MatchExplanation[]> {
+  const postgisNearby = await queryNearbyWorkersViaPostGis(
+    query.lat,
+    query.lng,
+    query.maxDistanceKm ?? 50,
+    query.trade
+  );
+
+  const postgisMap = new Map<string, number>();
+  if (postgisNearby) {
+    postgisNearby.forEach((row) => postgisMap.set(row.passportCode, row.distanceKm));
+  }
+
+  const base = runIntelligentJobMatching(workers, portfolioItems, query).map((m) => {
+    const pgDist = postgisMap.get(m.worker.passportCode);
+    return pgDist !== undefined ? { ...m, distanceKm: pgDist } : m;
+  });
+
+  if (query.queryText && base.length > 0) {
+    const topCandidates = base.slice(0, 5).map((m) => ({
+      id: m.worker.id,
+      name: m.worker.fullName,
+      trade: m.worker.trade,
+      skills: m.worker.skills,
+      distanceKm: m.distanceKm,
+      trustScore: m.worker.trustScore,
+      baseScore: m.matchPercentage,
+    }));
+
+    const geminiRes = await generateGeminiJson<{
+      rankings: { id: string; adjustedBonus: number; customReason: string }[];
+    }>(
+      `Customer search query: "${query.queryText}" (trade filter: ${query.trade || "Any"}).
+Review these candidate workers and return JSON {"rankings": [{"id": string, "adjustedBonus": number (-5 to +5), "customReason": string (concise <=12 words)}]}:
+${JSON.stringify(topCandidates)}`
+    );
+
+    if (geminiRes?.data?.rankings?.length) {
+      const rankMap = new Map(geminiRes.data.rankings.map((r) => [r.id, r]));
+      return base
+        .map((m) => {
+          const boost = rankMap.get(m.worker.id);
+          if (!boost) return m;
+          const pct = Math.min(99, Math.max(15, m.matchPercentage + Math.round(boost.adjustedBonus || 0)));
+          const reasons = boost.customReason
+            ? [boost.customReason, ...m.reasons.filter((r) => r !== boost.customReason)].slice(0, 4)
+            : m.reasons;
+          return {
+            ...m,
+            matchPercentage: pct,
+            reasons,
+            source: "gemini-hybrid" as const,
+          };
+        })
+        .sort((a, b) => b.matchPercentage - a.matchPercentage || a.distanceKm - b.distanceKm);
+    }
+  }
+
+  return base;
 }

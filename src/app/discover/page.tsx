@@ -3,6 +3,7 @@
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useTranslations } from "next-intl";
 import {
   CheckCircle2,
   Compass,
@@ -32,6 +33,7 @@ const TRADES = [
 ];
 
 function DiscoverContent() {
+  const tPages = useTranslations("pages");
   const searchParams = useSearchParams();
   const router = useRouter();
   const { toast } = useApp();
@@ -40,6 +42,7 @@ function DiscoverContent() {
   const [location, setLocation] = useState(searchParams.get("location") || "Hadapsar");
   const [queryText, setQueryText] = useState(searchParams.get("q") || "");
   const [availability, setAvailability] = useState("All");
+  const [workType, setWorkType] = useState("All");
   const [minTrust, setMinTrust] = useState(0);
   const [minRating, setMinRating] = useState(0);
   const [minExp, setMinExp] = useState(0);
@@ -57,6 +60,7 @@ function DiscoverContent() {
       if (location) params.set("location", location);
       if (queryText.trim()) params.set("q", queryText.trim());
       if (availability !== "All") params.set("availability", availability);
+      if (workType !== "All") params.set("workType", workType);
       if (minTrust > 0) params.set("minTrust", String(minTrust));
       if (minRating > 0) params.set("minRating", String(minRating));
       if (minExp > 0) params.set("minExp", String(minExp));
@@ -74,7 +78,7 @@ function DiscoverContent() {
     } finally {
       setLoading(false);
     }
-  }, [availability, coords, location, minExp, minRating, minTrust, queryText, trade]);
+  }, [availability, coords, location, minExp, minRating, minTrust, queryText, trade, workType]);
 
   useEffect(() => {
     fetchWorkers();
@@ -139,10 +143,10 @@ function DiscoverContent() {
             AI Agent 3 • Explainable Hyperlocal Matching
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight mt-1">
-            Discover Nearby Verified Workers
+            {tPages("discoverTitle")}
           </h1>
           <p className="text-sm text-muted-foreground">
-            Search naturally, filter by Trust Score &amp; trade, inspect portfolio evidence, and view match explanations.
+            {tPages("discoverSubtitle")}
           </p>
         </div>
 
@@ -209,7 +213,7 @@ function DiscoverContent() {
         </div>
 
         {/* Secondary Filters */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-border text-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-2 border-t border-border text-xs">
           <label className="space-y-1">
             <span className="font-semibold text-muted-foreground">Availability</span>
             <select
@@ -220,6 +224,19 @@ function DiscoverContent() {
               <option value="All">Any</option>
               <option value="available">Available Now</option>
               <option value="busy">Busy</option>
+            </select>
+          </label>
+          <label className="space-y-1">
+            <span className="font-semibold text-muted-foreground">Work Type</span>
+            <select
+              value={workType}
+              onChange={(e) => setWorkType(e.target.value)}
+              className="w-full h-9 rounded-lg border border-input bg-background px-2"
+            >
+              <option value="All">Any Type</option>
+              <option value="daily">Daily Wage</option>
+              <option value="contract">Fixed Contract</option>
+              <option value="hourly">Hourly</option>
             </select>
           </label>
           <label className="space-y-1">
@@ -277,9 +294,24 @@ function DiscoverContent() {
           ))}
         </div>
       ) : matches.length === 0 ? (
-        <div className="rounded-2xl border border-border bg-card p-10 text-center space-y-2">
+        <div className="rounded-2xl border border-border bg-card p-10 text-center space-y-3">
           <h2 className="font-bold text-lg">No workers matched these strict filters</h2>
           <p className="text-sm text-muted-foreground">Try lowering the Trust Score slider or switching trade to All.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setTrade("All");
+              setAvailability("All");
+              setWorkType("All");
+              setMinTrust(0);
+              setMinRating(0);
+              setMinExp(0);
+              setQueryText("");
+            }}
+            className="rounded-xl bg-primary text-primary-foreground px-4 py-2 text-xs font-bold"
+          >
+            Reset All Filters
+          </button>
         </div>
       ) : (
         <div className="grid md:grid-cols-2 gap-5">

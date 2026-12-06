@@ -3,6 +3,7 @@ import { z } from "zod";
 import { runVisualSkillRecognition } from "@/lib/ai/visual-skill";
 import { validateUploadedImageDataUrl, validateUploadedVideoDataUrl } from "@/lib/security";
 import { addPortfolioEvidence, getStore } from "@/lib/store";
+import { uploadPortfolioMediaToSupabase } from "@/lib/supabase/sync";
 import type { TradeType } from "@/types/domain";
 
 const PortfolioBodySchema = z.discriminatedUnion("action", [
@@ -79,15 +80,27 @@ export async function POST(req: Request) {
       }
     }
 
+    const uploadedImgUrl =
+      (await uploadPortfolioMediaToSupabase(body.imageUrl, `pf-${body.workerId}`)) ||
+      body.imageUrl;
+    const uploadedBeforeUrl = body.beforeImageUrl
+      ? (await uploadPortfolioMediaToSupabase(body.beforeImageUrl, `pf-before-${body.workerId}`)) ||
+        body.beforeImageUrl
+      : undefined;
+    const uploadedVideoUrl = body.videoUrl
+      ? (await uploadPortfolioMediaToSupabase(body.videoUrl, `pf-vid-${body.workerId}`)) ||
+        body.videoUrl
+      : undefined;
+
     const saved = await addPortfolioEvidence({
       workerId: body.workerId,
       title: body.title,
       description: body.description,
       trade: body.trade as TradeType,
       detectedSkills: body.detectedSkills,
-      imageUrl: body.imageUrl,
-      beforeImageUrl: body.beforeImageUrl,
-      videoUrl: body.videoUrl,
+      imageUrl: uploadedImgUrl,
+      beforeImageUrl: uploadedBeforeUrl,
+      videoUrl: uploadedVideoUrl,
       aiConfidence: body.aiConfidence,
       humanConfirmed: body.humanConfirmed,
     });

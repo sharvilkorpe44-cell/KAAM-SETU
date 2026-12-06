@@ -4,6 +4,26 @@ import { getPrivacyAwareCoords } from "@/lib/geo";
 import { getStore, getWorkerByIdOrCode, updateWorkerSettings } from "@/lib/store";
 
 const PatchWorkerSchema = z.object({
+  fullName: z.string().min(2).max(80).optional(),
+  trade: z
+    .enum([
+      "Electrician",
+      "Plumber",
+      "Mason",
+      "Carpenter",
+      "Painter",
+      "Welder",
+      "Tile Setter",
+      "AC Technician",
+      "General Construction",
+    ])
+    .optional(),
+  skills: z.array(z.string()).min(1).max(12).optional(),
+  experienceYears: z.number().min(0.5).max(50).optional(),
+  dailyRateInr: z.number().min(300).max(5000).optional(),
+  city: z.string().min(2).max(40).optional(),
+  locality: z.string().min(2).max(50).optional(),
+  bio: z.string().min(5).max(400).optional(),
   availability: z.enum(["available", "busy", "offline"]).optional(),
   preferredWorkType: z.enum(["daily", "contract", "hourly"]).optional(),
   simulatedEkycVerified: z.boolean().optional(),
@@ -64,11 +84,7 @@ export async function PATCH(
 
   const updated = await updateWorkerSettings({
     workerId: id,
-    availability: parsed.data.availability,
-    preferredWorkType: parsed.data.preferredWorkType,
-    simulatedEkycVerified: parsed.data.simulatedEkycVerified,
-    verificationStatus: parsed.data.verificationStatus,
-    privacySettings: parsed.data.privacySettings,
+    ...parsed.data,
   });
 
   if (!updated) {

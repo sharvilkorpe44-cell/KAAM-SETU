@@ -2,10 +2,11 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   CheckCircle2,
   FileKey2,
+  Search,
   ShieldAlert,
   ShieldCheck,
   UserCheck,
@@ -21,6 +22,8 @@ import type {
 
 export default function VerifyPassportPage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
+  const [lookupCode, setLookupCode] = useState(params.id || "KS-MH-PUN-000101");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<{
@@ -72,6 +75,31 @@ export default function VerifyPassportPage() {
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      {/* Manual Passport ID Verifier Bar */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (lookupCode.trim()) router.push(`/verify/${encodeURIComponent(lookupCode.trim())}`);
+        }}
+        className="flex flex-col sm:flex-row gap-2 rounded-2xl border border-border bg-card p-3 shadow-sm"
+      >
+        <div className="relative flex-1">
+          <Search className="h-4 w-4 absolute left-3 top-3 text-muted-foreground" />
+          <input
+            value={lookupCode}
+            onChange={(e) => setLookupCode(e.target.value)}
+            placeholder="Enter Passport ID (e.g. KS-MH-PUN-000101)"
+            className="w-full h-10 rounded-xl border border-input bg-background pl-9 pr-3 text-xs sm:text-sm font-mono"
+          />
+        </div>
+        <button
+          type="submit"
+          className="h-10 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-bold"
+        >
+          Verify Passport ID
+        </button>
+      </form>
+
       {/* Verification Status Banner */}
       <div
         className={`rounded-3xl p-6 text-white shadow-md ${
