@@ -11,6 +11,7 @@ export type PipelineStatus =
   | "reviewed"
   | "rejected";
 export type PassportStatus = "active" | "revoked" | "expired";
+export type PreferredWorkType = "daily" | "contract" | "hourly";
 
 export type TradeType =
   | "Electrician"
@@ -73,6 +74,8 @@ export interface PortfolioItem {
   trade: TradeType;
   detectedSkills: string[];
   imageUrl: string;
+  beforeImageUrl?: string;
+  videoUrl?: string;
   imageHash: string;
   aiConfidence: number;
   aiAnalyzed: boolean;
@@ -93,6 +96,7 @@ export interface WorkerProfile {
   skills: string[];
   experienceYears: number;
   dailyRateInr: number;
+  preferredWorkType: PreferredWorkType;
   city: string;
   locality: string;
   latitude: number;

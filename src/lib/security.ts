@@ -32,6 +32,29 @@ export function computeImageSha256(base64OrUrl: string): string {
 }
 
 const ALLOWED_IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp", "image/svg+xml"]);
+const ALLOWED_VIDEO_MIME = new Set(["video/mp4", "video/webm", "video/quicktime"]);
+
+export function validateUploadedVideoDataUrl(dataUrl: string): {
+  valid: boolean;
+  mime?: string;
+  sizeBytes?: number;
+  error?: string;
+} {
+  if (dataUrl.startsWith("data:video/")) {
+    const match = dataUrl.match(/^data:(video\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+    if (!match) return { valid: false, error: "Invalid video encoding." };
+    const mime = match[1].toLowerCase();
+    if (!ALLOWED_VIDEO_MIME.has(mime)) {
+      return { valid: false, error: `Unsupported video type ${mime}. Use MP4 or WebM.` };
+    }
+    const approxBytes = Math.ceil((match[2].length * 3) / 4);
+    if (approxBytes > 8 * 1024 * 1024) {
+      return { valid: false, error: "Video exceeds 8 MB upload limit." };
+    }
+    return { valid: true, mime, sizeBytes: approxBytes };
+  }
+  return { valid: false, error: "Only valid MP4 or WebM video uploads are allowed." };
+}
 
 export function validateUploadedImageDataUrl(dataUrl: string): {
   valid: boolean;

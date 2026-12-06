@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { runVisualSkillRecognition } from "@/lib/ai/visual-skill";
-import { validateUploadedImageDataUrl } from "@/lib/security";
+import { validateUploadedImageDataUrl, validateUploadedVideoDataUrl } from "@/lib/security";
 import { addPortfolioEvidence, getStore } from "@/lib/store";
 import type { TradeType } from "@/types/domain";
 
@@ -20,6 +20,8 @@ const PortfolioBodySchema = z.discriminatedUnion("action", [
     trade: z.string().min(2),
     detectedSkills: z.array(z.string()).min(1).max(8),
     imageUrl: z.string().min(20),
+    beforeImageUrl: z.string().optional(),
+    videoUrl: z.string().optional(),
     aiConfidence: z.number().min(0).max(1),
     humanConfirmed: z.boolean(),
   }),
@@ -64,6 +66,18 @@ export async function POST(req: Request) {
     if (!validation.valid) {
       return NextResponse.json({ error: validation.error }, { status: 400 });
     }
+    if (body.beforeImageUrl) {
+      const beforeVal = validateUploadedImageDataUrl(body.beforeImageUrl);
+      if (!beforeVal.valid) {
+        return NextResponse.json({ error: `Before photo: ${beforeVal.error}` }, { status: 400 });
+      }
+    }
+    if (body.videoUrl) {
+      const videoVal = validateUploadedVideoDataUrl(body.videoUrl);
+      if (!videoVal.valid) {
+        return NextResponse.json({ error: videoVal.error }, { status: 400 });
+      }
+    }
 
     const saved = await addPortfolioEvidence({
       workerId: body.workerId,
@@ -72,6 +86,8 @@ export async function POST(req: Request) {
       trade: body.trade as TradeType,
       detectedSkills: body.detectedSkills,
       imageUrl: body.imageUrl,
+      beforeImageUrl: body.beforeImageUrl,
+      videoUrl: body.videoUrl,
       aiConfidence: body.aiConfidence,
       humanConfirmed: body.humanConfirmed,
     });

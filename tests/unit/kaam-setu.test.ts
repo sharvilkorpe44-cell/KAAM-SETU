@@ -15,6 +15,8 @@ import {
   createJobPosting,
   createOrUpdateWorker,
   getStore,
+  listNotifications,
+  markNotificationsRead,
   submitVerifiedReview,
   transitionApplicationStatus,
 } from "@/lib/store";
@@ -208,5 +210,41 @@ describe("KAAM-SETU V2.0 Core Verification Suite", () => {
     expect(rlsSql).toContain("reviews_verified_hire_insert");
     expect(rlsSql).toContain("fraud_admin_only");
     expect(rlsSql).toContain("profiles_self_select");
+  });
+
+  it("10. Before/After Portfolio, Preferred Work Type & Notifications: records and marks read", async () => {
+    const created = await createOrUpdateWorker({
+      fullName: "Nikhil Joshi",
+      trade: "Plumber",
+      skills: ["Pipe Fitting"],
+      experienceYears: 4,
+      dailyRateInr: 800,
+      preferredWorkType: "contract",
+      city: "Pune",
+      locality: "Hadapsar",
+      bio: "Contract plumber for apartment renovations.",
+    });
+    expect(created.worker.preferredWorkType).toBe("contract");
+
+    const beforeImg = `data:image/svg+xml;base64,${Buffer.from("<svg>before</svg>").toString("base64")}`;
+    const afterImg = `data:image/svg+xml;base64,${Buffer.from(`<svg>after-${Date.now()}</svg>`).toString("base64")}`;
+    const added = await addPortfolioEvidence({
+      workerId: created.worker.id,
+      title: "Bathroom Pipe Replacement",
+      description: "Replaced leaking GI pipe with CPVC",
+      trade: "Plumber",
+      detectedSkills: ["CPVC", "Pipe Fitting"],
+      imageUrl: afterImg,
+      beforeImageUrl: beforeImg,
+      aiConfidence: 0.9,
+      humanConfirmed: true,
+    });
+    expect(added.item.beforeImageUrl).toBe(beforeImg);
+
+    const beforeNotifs = await listNotifications();
+    expect(beforeNotifs.length).toBeGreaterThan(0);
+    await markNotificationsRead();
+    const afterNotifs = await listNotifications();
+    expect(afterNotifs.every((n) => n.isRead)).toBe(true);
   });
 });

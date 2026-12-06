@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
+  Bell,
   Briefcase,
   Compass,
   Menu,
@@ -21,7 +22,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useApp } from "./AppProvider";
-import type { AppLanguage, UserRole } from "@/types/domain";
+import type { AppLanguage, AppNotification, UserRole } from "@/types/domain";
 
 export function Navbar() {
   const t = useTranslations("nav");
@@ -39,6 +40,41 @@ export function Navbar() {
     switchPersona,
   } = useApp();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  const loadNotifications = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/notifications?profileId=${encodeURIComponent(persona.profileId)}`);
+      if (res.ok) {
+        const data = await res.json();
+        setNotifications(data.notifications || []);
+        setUnreadCount(data.unreadCount || 0);
+      }
+    } catch {
+      // ignore offline
+    }
+  }, [persona.profileId]);
+
+  useEffect(() => {
+    loadNotifications();
+    const timer = setInterval(loadNotifications, 15000);
+    return () => clearInterval(timer);
+  }, [loadNotifications]);
+
+  const markAllRead = async () => {
+    const res = await fetch("/api/notifications", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ profileId: persona.profileId }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      setNotifications(data.notifications || []);
+      setUnreadCount(data.unreadCount || 0);
+    }
+  };
 
   const links = [
     { href: "/", label: t("home"), icon: ShieldCheck },
@@ -155,6 +191,64 @@ export function Navbar() {
                 </span>
               )}
             </button>
+
+            {/* Notifications Bell */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setNotifOpen(!notifOpen);
+                  if (!notifOpen) loadNotifications();
+                }}
+                aria-label="Notifications and activity feed"
+                className="relative h-8 w-8 inline-flex items-center justify-center rounded-lg border border-border bg-card text-foreground hover:bg-muted"
+              >
+                <Bell className="h-4 w-4" />
+                {unreadCount > 0 && (
+                  <span className="absolute -top-1 -right-1 h-4 min-w-[16px] px-1 rounded-full bg-saffron-500 text-white text-[10px] font-bold flex items-center justify-center">
+                    {unreadCount}
+                  </span>
+                )}
+              </button>
+
+              {notifOpen && (
+                <div className="absolute right-0 mt-2 w-80 rounded-2xl border border-border bg-card shadow-xl p-3 z-50 space-y-2">
+                  <div className="flex items-center justify-between border-b border-border pb-2">
+                    <span className="text-xs font-bold">Activity &amp; Notifications</span>
+                    {unreadCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={markAllRead}
+                        className="text-[11px] font-semibold text-primary hover:underline"
+                      >
+                        Mark all read
+                      </button>
+                    )}
+                  </div>
+                  <div className="max-h-64 overflow-y-auto space-y-1.5">
+                    {notifications.length === 0 ? (
+                      <div className="text-xs text-muted-foreground py-4 text-center">
+                        No recent activity yet.
+                      </div>
+                    ) : (
+                      notifications.slice(0, 6).map((n) => (
+                        <Link
+                          key={n.id}
+                          href={n.link || "/pipeline"}
+                          onClick={() => setNotifOpen(false)}
+                          className={`block rounded-xl p-2.5 text-xs transition-colors ${
+                            n.isRead ? "bg-muted/30" : "bg-teal-50/70 dark:bg-teal-950/40 border border-teal-200/60"
+                          }`}
+                        >
+                          <div className="font-bold text-foreground">{n.title}</div>
+                          <div className="text-[11px] text-muted-foreground mt-0.5">{n.message}</div>
+                        </Link>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
 
             {/* Dark Mode */}
             <button

@@ -24,6 +24,7 @@ const CreateWorkerSchema = z.object({
   skills: z.array(z.string()).min(1).max(12),
   experienceYears: z.number().min(0.5).max(50),
   dailyRateInr: z.number().min(300).max(5000),
+  preferredWorkType: z.enum(["daily", "contract", "hourly"]).optional(),
   city: z.string().min(2).max(40),
   locality: z.string().min(2).max(50),
   availability: z.enum(["available", "busy", "offline"]).optional(),

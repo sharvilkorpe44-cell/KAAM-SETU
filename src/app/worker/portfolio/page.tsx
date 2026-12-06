@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { AlertTriangle, Camera, CheckCircle2, Loader2, Sparkles, Upload } from "lucide-react";
+import { AlertTriangle, Camera, CheckCircle2, Film, Loader2, Sparkles, Upload } from "lucide-react";
 import { useApp } from "@/components/AppProvider";
+import { BeforeAfterSlider } from "@/components/BeforeAfterSlider";
 import type { VisualSkillAnalysis } from "@/lib/ai/visual-skill";
 import type { PortfolioItem, TradeType, WorkerProfile } from "@/types/domain";
 
@@ -24,6 +25,8 @@ export default function PortfolioGalleryPage() {
   const [worker, setWorker] = useState<WorkerProfile | null>(null);
   const [items, setItems] = useState<PortfolioItem[]>([]);
   const [previewUrl, setPreviewUrl] = useState<string>("");
+  const [beforeUrl, setBeforeUrl] = useState<string>("");
+  const [videoUrl, setVideoUrl] = useState<string>("");
   const [fileName, setFileName] = useState<string>("electrical-panel-work.jpg");
   const [analyzing, setAnalyzing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -57,6 +60,30 @@ export default function PortfolioGalleryPage() {
       setAnalysis(null);
       setHumanConfirmed(false);
     };
+    reader.readAsDataURL(file);
+  };
+
+  const handleBeforeFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 4 * 1024 * 1024) {
+      toast({ title: "Before photo too large", description: "Max 4 MB allowed.", variant: "error" });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setBeforeUrl(String(reader.result));
+    reader.readAsDataURL(file);
+  };
+
+  const handleVideoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      toast({ title: "Video too large", description: "Max 8 MB allowed.", variant: "error" });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setVideoUrl(String(reader.result));
     reader.readAsDataURL(file);
   };
 
@@ -115,6 +142,8 @@ export default function PortfolioGalleryPage() {
           trade: analysis.suggestedTrade,
           detectedSkills: analysis.detectedSkills,
           imageUrl: previewUrl,
+          beforeImageUrl: beforeUrl || undefined,
+          videoUrl: videoUrl || undefined,
           aiConfidence: analysis.confidence,
           humanConfirmed: true,
         }),
@@ -130,6 +159,8 @@ export default function PortfolioGalleryPage() {
         variant: "success",
       });
       setPreviewUrl("");
+      setBeforeUrl("");
+      setVideoUrl("");
       setAnalysis(null);
       setHumanConfirmed(false);
       await loadPortfolio();
@@ -190,22 +221,57 @@ export default function PortfolioGalleryPage() {
                 onClick={() => {
                   setFileName("cpvc-bathroom-pipe.jpg");
                   setPreviewUrl(makeSampleUploadDataUrl("CPVC Bathroom Pipe Demo", "#0ea5e9"));
+                  setBeforeUrl(makeSampleUploadDataUrl("BEFORE: Leaking Pipe Joint", "#78716c"));
                   setAnalysis(null);
                 }}
                 className="rounded-lg bg-accent px-2.5 py-1.5 text-xs font-semibold"
               >
-                Sample: Plumbing Pipework
+                Sample: Before &amp; After Plumbing
               </button>
             </div>
           </div>
 
+          {/* Optional Before Photo & Work Video */}
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <label className="rounded-xl border border-border bg-muted/30 p-2.5 cursor-pointer hover:bg-muted/60 text-center">
+              <span className="font-semibold block">+ Before Photo (Optional)</span>
+              <span className="text-[10px] text-muted-foreground">
+                {beforeUrl ? "Before photo attached ✓" : "For Before/After slider"}
+              </span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handleBeforeFileChange}
+                className="sr-only"
+              />
+            </label>
+            <label className="rounded-xl border border-border bg-muted/30 p-2.5 cursor-pointer hover:bg-muted/60 text-center">
+              <span className="font-semibold inline-flex items-center gap-1">
+                <Film className="h-3.5 w-3.5" /> + Work Video
+              </span>
+              <span className="text-[10px] text-muted-foreground block">
+                {videoUrl ? "Video attached ✓" : "MP4 / WebM (max 8 MB)"}
+              </span>
+              <input
+                type="file"
+                accept="video/mp4,video/webm"
+                onChange={handleVideoFileChange}
+                className="sr-only"
+              />
+            </label>
+          </div>
+
           {previewUrl && (
             <div className="space-y-3">
-              <img
-                src={previewUrl}
-                alt="Preview"
-                className="w-full h-48 object-cover rounded-2xl border border-border"
-              />
+              {beforeUrl ? (
+                <BeforeAfterSlider beforeUrl={beforeUrl} afterUrl={previewUrl} title={fileName} />
+              ) : (
+                <img
+                  src={previewUrl}
+                  alt="Preview"
+                  className="w-full h-48 object-cover rounded-2xl border border-border"
+                />
+              )}
               <button
                 type="button"
                 onClick={handleAnalyzePhoto}
@@ -322,7 +388,22 @@ export default function PortfolioGalleryPage() {
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {items.map((item) => (
             <div key={item.id} className="rounded-2xl border border-border bg-card overflow-hidden shadow-sm">
-              <img src={item.imageUrl} alt={item.title} className="h-44 w-full object-cover" />
+              {item.beforeImageUrl ? (
+                <div className="p-2 pb-0">
+                  <BeforeAfterSlider
+                    beforeUrl={item.beforeImageUrl}
+                    afterUrl={item.imageUrl}
+                    title={item.title}
+                  />
+                </div>
+              ) : (
+                <img src={item.imageUrl} alt={item.title} className="h-44 w-full object-cover" />
+              )}
+              {item.videoUrl && (
+                <div className="px-4 pt-2">
+                  <video src={item.videoUrl} controls className="w-full rounded-xl max-h-40 bg-black" />
+                </div>
+              )}
               <div className="p-4 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-primary">{item.trade}</span>

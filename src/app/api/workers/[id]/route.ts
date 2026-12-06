@@ -5,6 +5,7 @@ import { getStore, getWorkerByIdOrCode, updateWorkerSettings } from "@/lib/store
 
 const PatchWorkerSchema = z.object({
   availability: z.enum(["available", "busy", "offline"]).optional(),
+  preferredWorkType: z.enum(["daily", "contract", "hourly"]).optional(),
   simulatedEkycVerified: z.boolean().optional(),
   verificationStatus: z.enum(["unverified", "pending", "verified_demo", "flagged"]).optional(),
   privacySettings: z
@@ -64,6 +65,7 @@ export async function PATCH(
   const updated = await updateWorkerSettings({
     workerId: id,
     availability: parsed.data.availability,
+    preferredWorkType: parsed.data.preferredWorkType,
     simulatedEkycVerified: parsed.data.simulatedEkycVerified,
     verificationStatus: parsed.data.verificationStatus,
     privacySettings: parsed.data.privacySettings,

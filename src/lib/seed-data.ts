@@ -23,6 +23,20 @@ function makeAvatarSvg(initials: string, bg1: string, bg2: string): string {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
+function makeBeforePhotoSvg(title: string, trade: TradeType): string {
+  const safeTitle = title.replace(/[<>&"]/g, "").slice(0, 28);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="420" viewBox="0 0 640 420">
+    <rect width="640" height="420" fill="#292524"/>
+    <rect x="28" y="28" width="584" height="364" rx="18" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="2" stroke-dasharray="8 6"/>
+    <rect x="56" y="76" width="150" height="32" rx="16" fill="#78716c"/>
+    <text x="131" y="97" text-anchor="middle" font-family="system-ui,sans-serif" font-size="14" font-weight="700" fill="#ffffff">BEFORE • ${trade.toUpperCase()}</text>
+    <path d="M120 220 L240 190 L350 245 L470 205 L530 230" fill="none" stroke="#a8a29e" stroke-width="6" stroke-dasharray="10 8"/>
+    <text x="56" y="295" font-family="system-ui,sans-serif" font-size="22" font-weight="700" fill="#e7e5e4">Initial Site Condition: ${safeTitle}</text>
+    <text x="56" y="330" font-family="system-ui,sans-serif" font-size="14" fill="#a8a29e">Pre-repair / Pre-installation baseline photo</text>
+  </svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
 function makeWorkPhotoSvg(title: string, trade: TradeType, accent: string): string {
   const safeTitle = title.replace(/[<>&"]/g, "").slice(0, 32);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="420" viewBox="0 0 640 420">
@@ -672,6 +686,7 @@ export function buildSeedDataset() {
         trade: raw.trade,
         detectedSkills: raw.skills.slice(0, 3),
         imageUrl: makeWorkPhotoSvg(title, raw.trade, TRADE_ACCENTS[raw.trade]),
+        beforeImageUrl: pIdx === 0 ? makeBeforePhotoSvg(title, raw.trade) : undefined,
         imageHash: `sha256_demo_${raw.idx}_${pIdx + 1}`,
         aiConfidence: 0.91 - pIdx * 0.03,
         aiAnalyzed: true,
@@ -712,6 +727,7 @@ export function buildSeedDataset() {
       skills: raw.skills,
       experienceYears: raw.exp,
       dailyRateInr: raw.rate,
+      preferredWorkType: raw.idx % 3 === 0 ? "contract" : raw.idx % 4 === 0 ? "hourly" : "daily",
       city: raw.city,
       locality: raw.locality,
       latitude: raw.lat,

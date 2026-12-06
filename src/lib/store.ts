@@ -14,6 +14,7 @@ import type {
   PipelineStatus,
   PlatformMetrics,
   PortfolioItem,
+  PreferredWorkType,
   PrivacySettings,
   TradeType,
   UserProfile,
@@ -141,6 +142,7 @@ export async function createOrUpdateWorker(input: {
   skills: string[];
   experienceYears: number;
   dailyRateInr: number;
+  preferredWorkType?: PreferredWorkType;
   city: string;
   locality: string;
   availability?: WorkerProfile["availability"];
@@ -181,6 +183,7 @@ export async function createOrUpdateWorker(input: {
     skills: cleanSkills.length > 0 ? cleanSkills : [input.trade],
     experienceYears: Math.max(0.5, Number(input.experienceYears) || 1),
     dailyRateInr: Math.max(300, Number(input.dailyRateInr) || 750),
+    preferredWorkType: input.preferredWorkType || "daily",
     city: sanitizeText(input.city, 40) || coords.city,
     locality: sanitizeText(input.locality, 50) || coords.locality,
     latitude: coords.lat,
@@ -253,6 +256,8 @@ export async function addPortfolioEvidence(input: {
   trade: TradeType;
   detectedSkills: string[];
   imageUrl: string;
+  beforeImageUrl?: string;
+  videoUrl?: string;
   aiConfidence: number;
   humanConfirmed: boolean;
 }): Promise<{ item: PortfolioItem; duplicateDetected: boolean; worker: WorkerProfile | null }> {
@@ -270,6 +275,8 @@ export async function addPortfolioEvidence(input: {
     trade: input.trade,
     detectedSkills: input.detectedSkills.slice(0, 6),
     imageUrl: input.imageUrl,
+    beforeImageUrl: input.beforeImageUrl,
+    videoUrl: input.videoUrl,
     imageHash,
     aiConfidence: input.aiConfidence,
     aiAnalyzed: true,
@@ -396,6 +403,30 @@ export async function applyOrHireWorker(input: {
   };
 
   state.applications.unshift(app);
+  const worker = state.workers.find((w) => w.id === input.workerId);
+  const job = state.jobs.find((j) => j.id === input.jobId);
+  if (worker && job) {
+    state.notifications.unshift({
+      id: `notif_${Date.now().toString(36)}`,
+      profileId: job.customerId,
+      title: `${worker.fullName} (${app.status})`,
+      message: `${worker.trade} is now ${app.status} for "${job.title}".`,
+      category: "pipeline",
+      link: "/pipeline",
+      isRead: false,
+      createdAt: new Date().toISOString(),
+    });
+    state.notifications.unshift({
+      id: `notif_w_${Date.now().toString(36)}`,
+      profileId: worker.profileId,
+      title: `Job Update: ${job.title}`,
+      message: `Application status is ${app.status.replace("_", " ")}.`,
+      category: "pipeline",
+      link: "/pipeline",
+      isRead: false,
+      createdAt: new Date().toISOString(),
+    });
+  }
   saveStoreToDisk(state);
   return app;
 }
@@ -466,6 +497,20 @@ export async function transitionApplicationStatus(input: {
   }
 
   app.updatedAt = new Date().toISOString();
+  const job = state.jobs.find((j) => j.id === app.jobId);
+  const worker = state.workers.find((w) => w.id === app.workerId);
+  if (job && worker) {
+    state.notifications.unshift({
+      id: `notif_tr_${Date.now().toString(36)}`,
+      profileId: input.actorRole === "worker" ? job.customerId : worker.profileId,
+      title: `Pipeline: ${app.status.replace("_", " ").toUpperCase()}`,
+      message: `"${job.title}" updated to ${app.status.replace("_", " ")} for ${worker.fullName}.`,
+      category: "pipeline",
+      link: "/pipeline",
+      isRead: false,
+      createdAt: new Date().toISOString(),
+    });
+  }
   saveStoreToDisk(state);
   return { application: app };
 }
@@ -535,6 +580,7 @@ export async function submitVerifiedReview(input: {
 export async function updateWorkerSettings(input: {
   workerId: string;
   availability?: WorkerProfile["availability"];
+  preferredWorkType?: PreferredWorkType;
   privacySettings?: Partial<PrivacySettings>;
   simulatedEkycVerified?: boolean;
   verificationStatus?: WorkerProfile["verificationStatus"];
@@ -544,6 +590,7 @@ export async function updateWorkerSettings(input: {
   if (!worker) return null;
 
   if (input.availability) worker.availability = input.availability;
+  if (input.preferredWorkType) worker.preferredWorkType = input.preferredWorkType;
   if (input.privacySettings) {
     worker.privacySettings = { ...worker.privacySettings, ...input.privacySettings };
     worker.shareLiveLocation = worker.privacySettings.showExactLocation;
@@ -605,6 +652,22 @@ export async function resolveFraudAlert(
   alert.status = status;
   saveStoreToDisk(state);
   return alert;
+}
+
+export async function listNotifications(profileId?: string): Promise<AppNotification[]> {
+  const state = await getStore();
+  if (!profileId) return state.notifications.slice(0, 20);
+  const matched = state.notifications.filter((n) => n.profileId === profileId);
+  return (matched.length > 0 ? matched : state.notifications).slice(0, 20);
+}
+
+export async function markNotificationsRead(notificationId?: string, profileId?: string): Promise<void> {
+  const state = await getStore();
+  state.notifications.forEach((n) => {
+    if (notificationId && n.id === notificationId) n.isRead = true;
+    else if (!notificationId && (!profileId || n.profileId === profileId)) n.isRead = true;
+  });
+  saveStoreToDisk(state);
 }
 
 export async function computePlatformMetrics(): Promise<PlatformMetrics> {

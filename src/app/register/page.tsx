@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { CheckCircle2, KeyRound, Mic, Phone, ShieldAlert, ShieldCheck, UserPlus } from "lucide-react";
 import { useApp } from "@/components/AppProvider";
 import { INDIA_LOCATIONS } from "@/lib/geo";
-import type { TradeType, UserRole } from "@/types/domain";
+import type { PreferredWorkType, TradeType, UserRole } from "@/types/domain";
 
 const TRADES: TradeType[] = [
   "Electrician",
@@ -31,6 +31,7 @@ export default function RegisterPage() {
   const [skillsText, setSkillsText] = useState("MCB Distribution Box, Wiring, Inverter Setup");
   const [experienceYears, setExperienceYears] = useState(5);
   const [dailyRateInr, setDailyRateInr] = useState(900);
+  const [preferredWorkType, setPreferredWorkType] = useState<PreferredWorkType>("daily");
   const [selectedLoc, setSelectedLoc] = useState(0);
   const [bio, setBio] = useState("Reliable skilled professional available for residential and commercial work.");
   const [consentChecked, setConsentChecked] = useState(true);
@@ -64,6 +65,7 @@ export default function RegisterPage() {
           skills: skillsText.split(",").map((s) => s.trim()).filter(Boolean),
           experienceYears: Number(experienceYears),
           dailyRateInr: Number(dailyRateInr),
+          preferredWorkType,
           city: loc.city,
           locality: loc.locality,
           bio,
@@ -261,7 +263,7 @@ export default function RegisterPage() {
             </label>
           </div>
 
-          <div className="grid sm:grid-cols-2 gap-4">
+          <div className="grid sm:grid-cols-3 gap-4">
             <label className="space-y-1.5 text-sm">
               <span className="font-semibold">Area / Locality</span>
               <select
@@ -274,6 +276,18 @@ export default function RegisterPage() {
                     {loc.locality}, {loc.city}
                   </option>
                 ))}
+              </select>
+            </label>
+            <label className="space-y-1.5 text-sm">
+              <span className="font-semibold">Preferred Work Type</span>
+              <select
+                value={preferredWorkType}
+                onChange={(e) => setPreferredWorkType(e.target.value as PreferredWorkType)}
+                className="w-full h-11 rounded-xl border border-input bg-background px-3 text-sm"
+              >
+                <option value="daily">Daily Wage</option>
+                <option value="contract">Fixed Contract</option>
+                <option value="hourly">Hourly / Call-Out</option>
               </select>
             </label>
             <label className="space-y-1.5 text-sm">

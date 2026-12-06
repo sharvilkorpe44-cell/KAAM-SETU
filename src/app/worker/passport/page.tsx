@@ -5,15 +5,18 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   CheckCircle2,
+  Download,
   ExternalLink,
   Eye,
   EyeOff,
+  Printer,
   QrCode,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
   XCircle,
 } from "lucide-react";
+import { jsPDF } from "jspdf";
 import { useApp } from "@/components/AppProvider";
 import type { WorkerProfile, WorkPassportRecord } from "@/types/domain";
 
@@ -96,6 +99,43 @@ function PassportContent() {
       });
       await loadPassport();
     }
+  };
+
+  const handleDownloadPhysicalIdCard = () => {
+    if (!worker || !passport) return;
+    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: [85.6, 54] });
+
+    // Front of PVC ID Card
+    doc.setFillColor(15, 118, 110);
+    doc.rect(0, 0, 85.6, 15, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(9);
+    doc.text("KAAM-SETU WORK PASSPORT", 4, 7.2);
+    doc.setFontSize(6);
+    doc.text("Har Hunar Ki Pehchaan", 4, 11.5);
+
+    doc.setTextColor(15, 23, 42);
+    doc.setFontSize(9.5);
+    doc.text(worker.fullName, 4, 22);
+    doc.setFontSize(7.5);
+    doc.setTextColor(15, 118, 110);
+    doc.text(`${worker.trade} • ${worker.experienceYears} yrs exp`, 4, 26.5);
+    doc.setTextColor(71, 85, 105);
+    doc.setFontSize(6.5);
+    doc.text(`${worker.locality}, ${worker.city}`, 4, 31);
+    doc.text(`ID: ${passport.passportCode}`, 4, 35.5);
+    doc.text(`Trust Score: ${worker.trustScore}/100  |  Rating: ${worker.ratingAvg.toFixed(1)}/5`, 4, 40);
+    doc.setFontSize(5.2);
+    doc.text("Ed25519 Signed Demo Credential (Not Gov ID)", 4, 49);
+
+    if (qrDataUrl) {
+      doc.addImage(qrDataUrl, "PNG", 56, 17, 25, 25);
+      doc.setFontSize(5);
+      doc.text("SCAN TO VERIFY", 61.5, 45);
+    }
+
+    doc.save(`${passport.passportCode}-Physical-ID-Card.pdf`);
+    toast({ title: "Physical ID Card PDF Downloaded", variant: "success" });
   };
 
   if (loading) {
@@ -256,7 +296,23 @@ function PassportContent() {
                 {new Date(passport.expiresAt).toLocaleDateString("en-IN")}
               </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadPhysicalIdCard}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-secondary text-secondary-foreground px-3 py-1.5 font-bold"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download ID Card (PDF)
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-1.5 font-semibold hover:bg-muted"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                Print Card
+              </button>
               <button
                 type="button"
                 onClick={() => handlePassportAction("reissue")}

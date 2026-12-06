@@ -14,6 +14,7 @@ import {
 import { useApp } from "@/components/AppProvider";
 import { TrustScoreCard } from "@/components/TrustScoreCard";
 import { ResumePdfButton } from "@/components/ResumePdfButton";
+import { BeforeAfterSlider } from "@/components/BeforeAfterSlider";
 import type {
   JobPosting,
   PortfolioItem,
@@ -124,7 +125,7 @@ export default function WorkerProfilePage() {
                   {worker.locality}, {worker.city}
                 </span>
                 <span>• {worker.experienceYears} years experience</span>
-                <span>• Indicative ₹{worker.dailyRateInr}/day</span>
+                <span>• Indicative ₹{worker.dailyRateInr}/day ({worker.preferredWorkType || "daily"})</span>
                 <span className="inline-flex items-center gap-1 font-semibold text-saffron-600">
                   <Star className="h-3.5 w-3.5 fill-current" />
                   {worker.ratingAvg.toFixed(1)} ({worker.ratingCount} verified reviews)
@@ -214,11 +215,26 @@ export default function WorkerProfilePage() {
               <div className="grid sm:grid-cols-2 gap-4">
                 {portfolio.map((item) => (
                   <div key={item.id} className="rounded-xl border border-border overflow-hidden bg-background">
-                    <img
-                      src={item.imageUrl}
-                      alt={item.title}
-                      className="h-36 w-full object-cover"
-                    />
+                    {item.beforeImageUrl ? (
+                      <div className="p-2 pb-0">
+                        <BeforeAfterSlider
+                          beforeUrl={item.beforeImageUrl}
+                          afterUrl={item.imageUrl}
+                          title={item.title}
+                        />
+                      </div>
+                    ) : (
+                      <img
+                        src={item.imageUrl}
+                        alt={item.title}
+                        className="h-36 w-full object-cover"
+                      />
+                    )}
+                    {item.videoUrl && (
+                      <div className="px-3 pt-2">
+                        <video src={item.videoUrl} controls className="w-full rounded-lg max-h-36 bg-black" />
+                      </div>
+                    )}
                     <div className="p-3 space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-xs truncate">{item.title}</span>
