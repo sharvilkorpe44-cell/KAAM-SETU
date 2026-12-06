@@ -9,9 +9,28 @@ import {
 } from "@/lib/auth";
 import { getStore } from "@/lib/store";
 import { maskPhoneNumber, sanitizeText } from "@/lib/security";
+import {
+  createSupabaseServerClient,
+  isSupabaseServerConfigured,
+} from "@/lib/supabase/server";
 import type { AppLanguage } from "@/types/domain";
 
+function normalizeIndianPhone(rawPhone: string): string {
+  const trimmed = rawPhone.trim();
+  if (trimmed.startsWith("+")) {
+    return "+" + trimmed.slice(1).replace(/\D/g, "");
+  }
+  const digits = trimmed.replace(/\D/g, "");
+  if (digits.length === 10) return `+91${digits}`;
+  if (digits.length === 12 && digits.startsWith("91")) return `+${digits}`;
+  return `+${digits}`;
+}
+
 const AuthBodySchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("send_otp"),
+    phone: z.string().min(8).max(16),
+  }),
   z.object({
     action: z.literal("login_otp"),
     phone: z.string().min(8).max(16),
@@ -42,6 +61,7 @@ export async function GET() {
   return NextResponse.json({
     session,
     language: lang,
+    supabaseAuthEnabled: isSupabaseServerConfigured(),
   });
 }
 
@@ -56,7 +76,50 @@ export async function POST(req: Request) {
     const body = parsed.data;
     const cookieStore = await cookies();
 
+    if (body.action === "send_otp") {
+      const e164Phone = normalizeIndianPhone(body.phone);
+      if (e164Phone.length < 11) {
+        return NextResponse.json(
+          { error: "Enter a valid 10-digit Indian mobile number or E.164 format (+91...)." },
+          { status: 400 }
+        );
+      }
+
+      if (isSupabaseServerConfigured()) {
+        const supabase = await createSupabaseServerClient();
+        if (supabase) {
+          const { error } = await supabase.auth.signInWithOtp({
+            phone: e164Phone,
+          });
+          if (error) {
+            return NextResponse.json(
+              { error: `Supabase SMS OTP failed: ${error.message}` },
+              { status: 400 }
+            );
+          }
+          return NextResponse.json({
+            ok: true,
+            mode: "supabase_sms",
+            phoneMasked: maskPhoneNumber(e164Phone),
+            message: `OTP dispatched via Supabase Auth to ${maskPhoneNumber(e164Phone)}.`,
+          });
+        }
+      }
+
+      // Demo fallback when Supabase env vars are not configured
+      return NextResponse.json({
+        ok: true,
+        mode: "demo_simulated",
+        phoneMasked: maskPhoneNumber(e164Phone),
+        message: "Supabase SMS keys not configured — Demo OTP mode active (use 123456).",
+      });
+    }
+
     if (body.action === "logout") {
+      if (isSupabaseServerConfigured()) {
+        const supabase = await createSupabaseServerClient();
+        await supabase?.auth.signOut().catch(() => undefined);
+      }
       await clearSessionCookie();
       return NextResponse.json({ ok: true, session: null });
     }
@@ -77,12 +140,33 @@ export async function POST(req: Request) {
     const state = await getStore();
 
     if (body.action === "login_otp") {
-      // Demo OTP: accepts "123456" or "0000" for instant hackathon verification
-      if (!["123456", "0000", "2026"].includes(body.otp.trim())) {
-        return NextResponse.json(
-          { error: "Invalid OTP. Use demo OTP 123456 for sandbox testing." },
-          { status: 401 }
-        );
+      const e164Phone = normalizeIndianPhone(body.phone);
+      let verifiedViaSupabase = false;
+
+      if (isSupabaseServerConfigured()) {
+        const supabase = await createSupabaseServerClient();
+        if (supabase) {
+          const { data, error } = await supabase.auth.verifyOtp({
+            phone: e164Phone,
+            token: body.otp.trim(),
+            type: "sms",
+          });
+          if (error || !data.user) {
+            return NextResponse.json(
+              { error: error?.message || "Invalid or expired SMS OTP." },
+              { status: 401 }
+            );
+          }
+          verifiedViaSupabase = true;
+        }
+      } else {
+        // Demo OTP fallback when Supabase is not configured
+        if (!["123456", "0000", "2026"].includes(body.otp.trim())) {
+          return NextResponse.json(
+            { error: "Invalid OTP. Use demo OTP 123456 when Supabase SMS is not configured." },
+            { status: 401 }
+          );
+        }
       }
 
       const lang = body.language || "en";
@@ -100,7 +184,7 @@ export async function POST(req: Request) {
               fullName: body.fullName ? sanitizeText(body.fullName, 80) : defaultWorker.fullName,
               role: "worker",
               language: lang,
-              phoneMasked: maskPhoneNumber(body.phone),
+              phoneMasked: maskPhoneNumber(e164Phone),
             }
           : body.role === "customer"
           ? {
@@ -108,7 +192,7 @@ export async function POST(req: Request) {
               fullName: body.fullName ? sanitizeText(body.fullName, 80) : defaultCustomer.fullName,
               role: "customer",
               language: lang,
-              phoneMasked: maskPhoneNumber(body.phone),
+              phoneMasked: maskPhoneNumber(e164Phone),
             }
           : {
               profileId: defaultAdmin.id,
@@ -119,7 +203,12 @@ export async function POST(req: Request) {
             };
 
       await setSessionCookie(session);
-      return NextResponse.json({ ok: true, session, isSimulatedOtp: true });
+      return NextResponse.json({
+        ok: true,
+        session,
+        authMode: verifiedViaSupabase ? "supabase_sms" : "demo_simulated",
+        isSimulatedOtp: !verifiedViaSupabase,
+      });
     }
 
     // switch_persona

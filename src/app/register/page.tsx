@@ -40,8 +40,10 @@ export default function RegisterPage() {
   // OTP Login state
   const [otpPhone, setOtpPhone] = useState("9823011223");
   const [otpSent, setOtpSent] = useState(false);
-  const [otpCode, setOtpCode] = useState("123456");
+  const [otpMode, setOtpMode] = useState<"supabase_sms" | "demo_simulated" | null>(null);
+  const [otpCode, setOtpCode] = useState("");
   const [otpRole, setOtpRole] = useState<UserRole>("worker");
+  const [sendingOtp, setSendingOtp] = useState(false);
 
   const handleWorkerRegister = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,6 +88,36 @@ export default function RegisterPage() {
     }
   };
 
+  const handleSendOtp = async () => {
+    setSendingOtp(true);
+    try {
+      const res = await fetch("/api/auth/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "send_otp", phone: otpPhone }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast({ title: "OTP Dispatch Failed", description: data.error, variant: "error" });
+        return;
+      }
+      setOtpSent(true);
+      setOtpMode(data.mode);
+      if (data.mode === "demo_simulated") {
+        setOtpCode("123456");
+      } else {
+        setOtpCode("");
+      }
+      toast({
+        title: data.mode === "supabase_sms" ? "SMS OTP Sent" : "Demo OTP Ready",
+        description: data.message,
+        variant: "success",
+      });
+    } finally {
+      setSendingOtp(false);
+    }
+  };
+
   const handleOtpLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
@@ -108,7 +140,10 @@ export default function RegisterPage() {
       }
       await refreshSession();
       toast({
-        title: "Signed in via Demo OTP",
+        title:
+          data.authMode === "supabase_sms"
+            ? "Verified via Supabase SMS OTP"
+            : "Signed in via Demo OTP",
         description: `Logged in as ${data.session.fullName} (${data.session.role})`,
         variant: "success",
       });
@@ -307,7 +342,7 @@ export default function RegisterPage() {
           <div className="rounded-xl bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800 p-3.5 text-xs text-teal-900 dark:text-teal-200 flex items-start gap-2">
             <ShieldCheck className="h-4 w-4 shrink-0 mt-0.5" />
             <span>
-              Simulated OTP Authentication for Hackathon Demo: enter any 10-digit phone number and OTP <strong className="font-mono">123456</strong>. Uses Supabase OTP automatically when Supabase env keys are configured.
+              Phone OTP Authentication: dispatches real SMS OTP via Supabase Auth (`signInWithOtp` / `verifyOtp`) when Supabase SMS keys are configured, or falls back to Demo OTP <strong className="font-mono">123456</strong> locally.
             </span>
           </div>
 
@@ -340,35 +375,49 @@ export default function RegisterPage() {
           {!otpSent ? (
             <button
               type="button"
-              onClick={() => {
-                setOtpSent(true);
-                toast({ title: "Demo OTP Sent", description: "Use code 123456 to verify.", variant: "success" });
-              }}
-              className="w-full h-11 rounded-xl bg-secondary text-secondary-foreground font-bold text-sm"
+              disabled={sendingOtp}
+              onClick={handleSendOtp}
+              className="w-full h-11 rounded-xl bg-secondary text-secondary-foreground font-bold text-sm disabled:opacity-60"
             >
-              Send Verification OTP
+              {sendingOtp ? "Sending OTP..." : "Send Verification OTP"}
             </button>
           ) : (
             <div className="space-y-4">
               <label className="block space-y-1.5 text-sm">
-                <span className="font-semibold">Enter 6-Digit OTP (Demo: 123456)</span>
+                <span className="font-semibold">
+                  {otpMode === "supabase_sms"
+                    ? "Enter 6-Digit SMS OTP Received on Your Phone"
+                    : "Enter 6-Digit OTP (Demo Fallback: 123456)"}
+                </span>
                 <div className="relative">
                   <KeyRound className="h-4 w-4 absolute left-3 top-3.5 text-muted-foreground" />
                   <input
+                    required
                     value={otpCode}
                     onChange={(e) => setOtpCode(e.target.value)}
+                    placeholder="Enter 6-digit OTP"
                     className="w-full h-11 rounded-xl border border-input bg-background pl-9 pr-3 text-sm font-mono tracking-widest"
                   />
                 </div>
               </label>
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full h-12 rounded-xl bg-primary text-primary-foreground font-bold text-sm inline-flex items-center justify-center gap-2"
-              >
-                <CheckCircle2 className="h-4 w-4" />
-                <span>{submitting ? "Verifying..." : "Verify OTP & Continue"}</span>
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={sendingOtp}
+                  onClick={handleSendOtp}
+                  className="h-12 px-4 rounded-xl border border-border text-xs font-bold"
+                >
+                  Resend OTP
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="flex-1 h-12 rounded-xl bg-primary text-primary-foreground font-bold text-sm inline-flex items-center justify-center gap-2"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  <span>{submitting ? "Verifying..." : "Verify OTP & Continue"}</span>
+                </button>
+              </div>
             </div>
           )}
         </form>
